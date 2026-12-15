@@ -3,7 +3,7 @@ module taraz/demo
 go 1.26.12
 
 require (
-	github.com/microsoft/go-mssqldb v1.9.6
+	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/xuri/excelize/v2 v2.11.1
 	golang.org/x/crypto v0.61.0
 )
