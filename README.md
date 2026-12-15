@@ -5,7 +5,7 @@
 [![آزمون‌ها](https://github.com/shayantq/taraz-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shayantq/taraz-platform/actions/workflows/ci.yml)
 [![تحلیل امنیت](https://github.com/shayantq/taraz-platform/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/shayantq/taraz-platform/actions/workflows/codeql.yml)
 [![پوشش Go در خط مبنا](https://img.shields.io/badge/Go%20coverage%20%7C%20baseline-26.7%25-7664cf)](https://github.com/shayantq/taraz-platform/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)](backend/go.mod)
+[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](backend/go.mod)
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](frontend/package.json)
 [![SQL Server](https://img.shields.io/badge/SQL_Server-2022-A91D22)](compose.yaml)
 
