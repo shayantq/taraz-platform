@@ -1,0 +1,115 @@
+name: taraz-demo
+
+x-sql-image: &sql-image mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04@sha256:4402d880dd4c34bfa7d8705e56a86cd6c88da80a1f6bbbe741f999e76264a090
+
+services:
+  web:
+    build: ./frontend
+    image: taraz/dashboard:demo
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1/healthz]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  api:
+    build: ./backend
+    image: taraz/api:demo
+    depends_on:
+      api-init:
+        condition: service_completed_successfully
+    init: true
+    environment:
+      SQLSERVER_ADDRESS: db:1433
+      SQLSERVER_DATABASE: TarazDemo
+      SQLSERVER_USER: taraz_app
+      SQLSERVER_TRUST_CERTIFICATE: "true"
+      DEMO_OPERATOR_EMAIL: ${DEMO_OPERATOR_EMAIL:-demo@taraz.test}
+      DEMO_OPERATOR_PASSWORD: ${DEMO_OPERATOR_PASSWORD:-}
+    secrets:
+      - db_app_password
+      - demo_operator_password
+    healthcheck:
+      test: [CMD, /usr/local/bin/taraz-api, healthcheck]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  api-init:
+    image: *sql-image
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/bootstrap/initialize-api.sh"]
+    volumes:
+      - ./docker/sql/initialize-api.sh:/bootstrap/initialize-api.sh:ro
+      - ./sql:/sql:ro
+    secrets:
+      - db_admin_password
+      - db_app_password
+    restart: "no"
+
+  db:
+    image: *sql-image
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        export MSSQL_SA_PASSWORD="$$(cat /run/secrets/db_admin_password)"
+        exec /opt/mssql/bin/launch_sqlservr.sh /opt/mssql/bin/sqlservr
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      TZ: Etc/UTC
+    ports:
+      - "127.0.0.1:${DEMO_SQL_PORT:-14333}:1433"
+    volumes:
+      - db-data:/var/opt/mssql
+    secrets:
+      - db_admin_password
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          SQLCMDPASSWORD="$$(cat /run/secrets/db_admin_password)"
+          /opt/mssql-tools18/bin/sqlcmd -S tcp:127.0.0.1,1433 -U sa -C -b -l 4
+          -Q 'SET NOCOUNT ON; SELECT 1;' >/dev/null
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 30s
+
+  db-init:
+    image: *sql-image
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        export SQLCMDPASSWORD="$$(cat /run/secrets/db_admin_password)"
+        exec /opt/mssql-tools18/bin/sqlcmd -S tcp:db,1433 -U sa -C -b -l 15 -i /bootstrap/initialize.sql
+    volumes:
+      - ./docker/sql/initialize.sql:/bootstrap/initialize.sql:ro
+    secrets:
+      - db_admin_password
+    restart: "no"
+
+secrets:
+  db_admin_password:
+    file: ./.secrets/db-admin.txt
+  db_app_password:
+    file: ./.secrets/db-app.txt
+  demo_operator_password:
+    file: ./.secrets/demo-operator.txt
+
+volumes:
+  db-data:

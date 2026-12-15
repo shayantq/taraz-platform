@@ -1,0 +1,9 @@
+*.test
+*.exe
+*.xlsx
+*.pdf
+**/.secrets
+**/.env*
+**/*.bak
+**/*.mdf
+**/*.ldf

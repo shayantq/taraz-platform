@@ -1,0 +1,14 @@
+name: پیشنهاد قابلیت
+description: ثبت پیشنهاد قابلیت برای تراز
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: چه مسئله‌ای باید حل شود؟
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: رفتار و معیار پذیرش
+    validations:
+      required: true

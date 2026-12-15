@@ -1,0 +1,14 @@
+name: بدهی فنی
+description: ثبت بدهی فنی برای تراز
+labels: [technical-debt]
+body:
+  - type: textarea
+    attributes:
+      label: بدهی و اثر آن چیست؟
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: معیار اتمام و محدودهٔ تغییر
+    validations:
+      required: true

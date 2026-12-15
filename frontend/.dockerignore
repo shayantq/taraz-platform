@@ -1,0 +1,12 @@
+node_modules
+.npm-cache
+dist
+output
+coverage
+.git
+*.log
+**/.secrets
+**/.env*
+**/*.bak
+**/*.mdf
+**/*.ldf

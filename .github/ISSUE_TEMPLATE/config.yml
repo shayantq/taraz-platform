@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: گزارش خصوصی آسیب‌پذیری
+    url: https://github.com/shayantq/taraz-platform/security/advisories/new
+    about: جزئیات حساس و شواهد امنیتی را خصوصی ارسال کنید.

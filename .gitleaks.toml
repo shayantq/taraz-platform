@@ -1,0 +1,19 @@
+[extend]
+useDefault = true
+
+# دو مقدار ثابت عمومی برای هویت آزمون و نام فضای ذخیره‌سازی مرورگر
+[[allowlists]]
+description = "UUID ثابت آزمون پردازش"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+paths = ['''^backend/api_test\.go$''']
+regexes = ['''^88d1c2aa-f93e-4c5c-ae92-e14cd72a7881$''']
+
+[[allowlists]]
+description = "نام فضای ذخیره‌سازی دادهٔ نمونه در مرورگر"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+paths = ['''^frontend/src/api/billing-preview\.ts$''']
+regexes = ['''^taraz\.phase5\.billing$''']

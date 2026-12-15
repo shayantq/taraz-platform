@@ -1,0 +1,17 @@
+name: بهبود امنیت عمومی
+description: ثبت بهبود امنیت عمومی برای تراز
+labels: [security]
+body:
+  - type: markdown
+    attributes:
+      value: برای آسیب‌پذیری عملی به فرم خصوصی در زبانهٔ Security مراجعه کنید.
+  - type: textarea
+    attributes:
+      label: چه کنترل یا راهنمای عمومی باید بهتر شود؟
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: پیشنهاد بدون شواهد حساس
+    validations:
+      required: true

@@ -1,0 +1,179 @@
+name: CI
+on:
+  pull_request:
+    branches: [main, 'nextgen/**']
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      integration: ${{ steps.paths.outputs.integration }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: تعیین دامنهٔ آزمون
+        id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo integration=true >> "$GITHUB_OUTPUT"
+          elif git diff --name-only --no-renames "$BASE" HEAD | grep -Eq '^(backend/|frontend/|sql/|docker/|scripts/|compose\.yaml|\.github/workflows/)'; then
+            echo integration=true >> "$GITHUB_OUTPUT"
+          else
+            echo integration=false >> "$GITHUB_OUTPUT"
+          fi
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: backend/go.sum
+      - name: قالب‌بندی، تحلیل و ساخت
+        run: |
+          unformatted=$(gofmt -l .)
+          test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
+          go vet ./...
+          go build ./...
+      - name: آزمون و پوشش Go
+        run: |
+          set -o pipefail
+          go test -race -coverprofile=coverage.out ./... | tee go-test.log
+          go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: always()
+        with:
+          name: backend-coverage
+          path: |
+            backend/coverage.out
+            backend/go-test.log
+          if-no-files-found: ignore
+          retention-days: 7
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: لینت و بررسی نوع
+        run: |
+          npx --yes --package=@biomejs/biome@2.6.11 biome lint --only=correctness/noUnusedImports --only=suspicious/noDebugger src tests
+          npm exec -- tsc --noEmit
+      - name: ساخت و آزمون پنل
+        run: |
+          npm run build
+          npm test -- --reporter=default --reporter=junit --outputFile=junit.xml
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: always()
+        with:
+          name: frontend-tests
+          path: frontend/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: backend/go.sum
+      - name: ممیزی تاریخچهٔ Git
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          gitleaks git --redact=100 --no-banner .
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+      - name: ارزیابی آسیب‌پذیری وابستگی‌ها
+        if: always()
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go_status=0
+          npm_status=0
+          (cd backend && govulncheck ./...) > go-vuln.log 2>&1 || go_status=$?
+          (cd frontend && npm audit --audit-level=high --json) > npm-audit.json || npm_status=$?
+          printf 'govulncheck: %s\nnpm audit: %s\n' "$go_status" "$npm_status" >> "$GITHUB_STEP_SUMMARY"
+          test "$go_status" -eq 0 && test "$npm_status" -eq 0
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: always()
+        with:
+          name: dependency-audit
+          path: |
+            go-vuln.log
+            npm-audit.json
+          if-no-files-found: ignore
+          retention-days: 7
+  integration:
+    needs: scope
+    if: needs.scope.outputs.integration == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: اعتبارسنجی Compose
+        run: docker compose config --quiet
+      - name: ساخت Docker و آزمون SQL Server جداگانه
+        shell: pwsh
+        run: ./scripts/Test-Demo.ps1 -DockerContext default
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: failure()
+        with:
+          name: integration-diagnostics
+          path: artifacts/phase-7/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+  quality-gate:
+    needs: [scope, backend, frontend, security, integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          BACKEND: ${{ needs.backend.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          SECURITY: ${{ needs.security.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          INTEGRATION_REQUIRED: ${{ needs.scope.outputs.integration }}
+        run: |
+          test "$SCOPE/$BACKEND/$FRONTEND/$SECURITY" = success/success/success/success
+          if [ "$INTEGRATION_REQUIRED" = true ]; then
+            test "$INTEGRATION" = success
+          else
+            test "$INTEGRATION_REQUIRED/$INTEGRATION" = false/skipped
+          fi

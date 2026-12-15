@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light">
+  <title>تراز | گزارش تاریخچهٔ مصرف</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 11mm 11mm 14mm;
+      @bottom-right { content: "تراز · گزارش تاریخچهٔ مصرف"; color: #556080; font: 9px "Noto Sans Arabic", sans-serif; }
+      @bottom-left {
+        content: "\200e" counter(page) " / " counter(pages);
+        direction: ltr; text-align: left; color: #556080; font: 10px sans-serif;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0; color: #18213d; font: 11px/1.55 "Noto Sans Arabic", "Noto Sans", sans-serif; }
+    .masthead { display: flex; justify-content: space-between; align-items: center; gap: 24px;
+      padding: 16px 21px; color: #fff; background: linear-gradient(112deg, #161a3c 15%, #29285e 72%, #3c317a);
+      border-right: 5px solid #9989ff; border-radius: 12px; break-inside: avoid; }
+    .brand { color: #dbd4ff; font-size: 14px; font-weight: 750; }
+    h1 { margin: 0 0 3px; font-size: 24px; letter-spacing: -.02em; line-height: 1.42; }
+    .scope { color: #e8e4fb; font-size: 10px; overflow-wrap: anywhere; }
+    .stamp { min-width: 136px; color: #fff; padding-right: 16px; border-right: 1px solid #696293; text-align: left; flex-shrink: 0; }
+    .stamp small { display: block; color: #dfd7f8; }
+    .metadata { margin: 8px 1px; color: #435173; font-size: 10px; overflow-wrap: anywhere; }
+    .metadata p, .scope p { margin: 0; }
+    .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 9px 0 12px; break-inside: avoid; }
+    .metric { background: #f3f1fb; border: 1px solid #ded9f5; border-radius: 8px; padding: 5px 10px; }
+    .metric strong { display: block; font-size: 19px; color: #272158; line-height: 1.4; }
+    .metric span { color: #465170; font-size: 10px; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    thead { display: table-header-group; }
+    th { padding: 6px 7px; text-align: right; color: #fff; background: #39326d; font-weight: 700; font-size: 10px; }
+    td { padding: 4px 7px; vertical-align: top; border-bottom: 1px solid #e6e8f0; overflow-wrap: anywhere; line-height: 1.5; }
+    tbody tr { break-inside: avoid; }
+    tbody tr:nth-child(even) { background: #f7f8fc; }
+    td small { display: block; color: #52617d; font-size: 9px; }
+    .mono { font: 8.5px/1.5 "Noto Sans Mono", monospace; overflow-wrap: anywhere; }
+    .status { display: inline-block; padding: 0px 5px; border-radius: 5px; background: #e2f4ea; color: #155540; font-weight: 750; }
+    .error { background: #fbe7ec; color: #8a2746; }
+    .number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .notes { color: #52617d; font-size: 9px; margin: 7px 1px 0; }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <div class="brand">تراز</div>
+      <h1>گزارش تاریخچهٔ مصرف</h1>
+      <div class="scope">{{.Organization}} · {{.Project}}</div>
+    </div>
+    <div class="stamp">
+      <small>زمان تهیه به وقت تهران</small>
+      <bdi dir="ltr">{{.GeneratedAt}}</bdi>
+    </div>
+  </header>
+  <div class="metadata">
+    <p>{{.Period}} · تاریخ میلادی · مبالغ به تومان</p>
+    {{if .Filters}}<p>{{.Filters}}</p>{{end}}
+  </div>
+  <section class="summary" aria-label="خلاصهٔ گزارش">
+    <div class="metric"><span>برداشت نهایی (تومان)</span><strong><bdi>{{number .Total}}</bdi></strong></div>
+    <div class="metric"><span>درخواست‌ها</span><strong><bdi>{{number .Requests}}</bdi></strong></div>
+    <div class="metric"><span>توکن ورودی و خروجی</span><strong><bdi>{{number .Tokens}}</bdi></strong></div>
+    <div class="metric"><span>پاسخ ناموفق مدل</span><strong><bdi>{{number .Failed}}</bdi></strong></div>
+  </section>
+  <table aria-label="تاریخچهٔ درخواست‌ها">
+    <colgroup><col style="width:15%"><col style="width:17%"><col style="width:21%"><col style="width:9%">
+      <col style="width:10%"><col style="width:13%"><col style="width:15%"></colgroup>
+    <thead><tr>
+      <th scope="col">زمان تهران و وضعیت</th><th scope="col">سازمان و پروژه</th><th scope="col">مدل و شناسهٔ درخواست</th>
+      <th scope="col">توکن ورودی / خروجی</th><th scope="col">نرخ ورودی / خروجی</th>
+      <th scope="col">هزینهٔ محاسبه / برداشت</th><th scope="col">پیشوند کلید و پاسخ</th>
+    </tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr>
+        <td><bdi dir="ltr">{{date .RequestedAt $.Zone}}</bdi><small>
+          <span class="status{{if ne .Status 200}} error{{end}}">{{number .Status}}</span>
+          {{if .Archived}}آرشیو{{else}}فعال{{end}}</small>
+        </td>
+        <td><strong>{{.OrgName}}</strong><small>{{.ProjectName}}</small></td>
+        <td><bdi dir="ltr">{{.ModelCode}}</bdi><small class="mono"><bdi dir="ltr">{{.RequestID}}</bdi></small></td>
+        <td><bdi class="number">{{number .Input}}</bdi><small><bdi>{{number .Output}}</bdi></small></td>
+        <td><bdi>{{number .InputRate}}</bdi><small><bdi>{{number .OutputRate}}</bdi></small></td>
+        <td><bdi>{{number .Calculated}}</bdi><small><strong><bdi>{{number .Charged}}</bdi></strong> تومان</small></td>
+        <td><bdi dir="ltr" class="mono">{{.KeyPrefix}}</bdi><small>{{number .Latency}} میلی‌ثانیه</small></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="notes">نرخ‌ها به‌ازای ۱٬۰۰۰ توکن هستند و از تعرفهٔ ثبت‌شده در زمان درخواست خوانده شده‌اند.</p>
+</body>
+</html>

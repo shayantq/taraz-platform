@@ -1,0 +1,14 @@
+name: گزارش باگ
+description: ثبت گزارش باگ برای تراز
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: چه رفتاری مشاهده شد؟
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: گام‌ها و نتیجهٔ مورد انتظار
+    validations:
+      required: true
