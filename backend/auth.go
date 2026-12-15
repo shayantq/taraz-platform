@@ -9,11 +9,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/argon2"
 )
 
 const (
 	sessionCookie = "taraz_session"
 	sessionTTL    = 4 * time.Hour
+
+	operatorPasswordMemoryKiB = 19 * 1024
+	operatorPasswordPasses    = 2
+	operatorPasswordLanes     = 1
+	operatorPasswordHashBytes = 32
 )
 
 type operator struct {
@@ -28,23 +35,33 @@ type operatorSession struct {
 }
 
 type sessions struct {
-	mu          sync.Mutex
-	active      map[[32]byte]time.Time
-	email       [32]byte
-	password    [32]byte
-	operator    operator
-	secure      bool
-	windowStart time.Time
-	attempts    int
+	mu           sync.Mutex
+	active       map[[32]byte]time.Time
+	email        [32]byte
+	passwordSalt [16]byte
+	passwordHash []byte
+	operator     operator
+	secure       bool
+	windowStart  time.Time
+	attempts     int
 }
 
 func newSessions(email, password string, secure bool) *sessions {
 	email = strings.ToLower(strings.TrimSpace(email))
+	var salt [16]byte
+	rand.Read(salt[:])
 	return &sessions{
 		active: make(map[[32]byte]time.Time), secure: secure,
-		email: sha256.Sum256([]byte(email)), password: sha256.Sum256([]byte(password)),
-		operator: operator{ID: "operator-demo", Name: "مدیر دمو", Email: email},
+		email:        sha256.Sum256([]byte(email)),
+		passwordSalt: salt,
+		passwordHash: deriveOperatorPassword(password, salt[:]),
+		operator:     operator{ID: "operator-demo", Name: "مدیر دمو", Email: email},
 	}
+}
+
+func deriveOperatorPassword(password string, salt []byte) []byte {
+	return argon2.IDKey([]byte(password), salt, operatorPasswordPasses, operatorPasswordMemoryKiB,
+		operatorPasswordLanes, operatorPasswordHashBytes)
 }
 
 func (s *sessions) signIn(email, password string, now time.Time) (string, operatorSession, error) {
@@ -57,8 +74,8 @@ func (s *sessions) signIn(email, password string, now time.Time) (string, operat
 		return "", operatorSession{}, failure(429, "AUTH_THROTTLED", "تعداد تلاش‌های ورود زیاد است. یک دقیقه بعد دوباره امتحان کنید.")
 	}
 	gotEmail := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
-	gotPassword := sha256.Sum256([]byte(password))
-	if subtle.ConstantTimeCompare(gotEmail[:], s.email[:])&subtle.ConstantTimeCompare(gotPassword[:], s.password[:]) != 1 {
+	gotPassword := deriveOperatorPassword(password, s.passwordSalt[:])
+	if subtle.ConstantTimeCompare(gotEmail[:], s.email[:])&subtle.ConstantTimeCompare(gotPassword, s.passwordHash) != 1 {
 		s.attempts++
 		return "", operatorSession{}, failure(401, "AUTH_INVALID", "ایمیل یا رمز عبور دمو درست نیست.")
 	}

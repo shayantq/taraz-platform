@@ -238,6 +238,7 @@ func (a *api) topUp(w http.ResponseWriter, r *http.Request) {
 }
 
 func keyHash(secret string) string {
+	// API keys are generated with 256 random bits. SQL Server uses this digest for indexed lookup.
 	hash := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(hash[:])
 }
