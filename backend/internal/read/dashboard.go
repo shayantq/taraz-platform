@@ -19,39 +19,39 @@ var reportSections = map[string]reportSection{
 	"model-health": {
 		query: `SELECT CONVERT(varchar(20), ModelID) AS modelId, ModelCode AS modelCode, ProviderName AS provider,
 			IsDeprecated AS deprecated, RequestCount AS requestCount, FailedRequests AS failedRequests, AvgLatencyMs AS averageLatencyMs,
-			ErrorRate AS errorRate, HealthLabel AS health, IsSmallSample AS smallSample FROM dbo.vw_ModelHealthSummary`,
+			ErrorRate AS errorRate, HealthLabel AS health, IsSmallSample AS smallSample FROM [read].ModelHealth`,
 		orderBy: "ModelID",
 	},
 	"hierarchy": {
 		query: `SELECT CONVERT(varchar(20), OrgID) AS orgId, OrgName AS name, CONVERT(varchar(20), ParentOrgID) AS parentOrgId,
 			ParentOrgName AS parentName, CONVERT(char(7),PeriodStart,126) AS month,
 			CONVERT(varchar(48),DirectSpend) AS directSpend, CONVERT(varchar(48),SubtreeSpend) AS subtreeSpend
-			FROM dbo.vw_OrgHierarchySpend`,
+			FROM [read].HierarchySpend`,
 		orderBy: "OrgID",
 	},
 	"credit-flow": {
 		query: `SELECT CONVERT(varchar(20), OrgID) AS orgId, CONVERT(char(7),PeriodStart,126) AS month,
 			CONVERT(varchar(48),TopUpTotal) AS topUpTotal, CONVERT(varchar(48),UsageTotal) AS usageTotal
-			FROM dbo.vw_MonthlyCreditFlow`,
+			FROM [read].MonthlyCreditFlow`,
 		orderBy: "PeriodStart DESC, OrgID",
 	},
 	"idle-keys": {
 		query: `SELECT CONVERT(varchar(20), OrgID) AS orgId, CONVERT(varchar(20), ProjectID) AS projectId, ProjectName AS project,
 			CONVERT(varchar(20), KeyID) AS keyId, KeyPrefix AS prefix, CONVERT(varchar(23),CreatedAt,126)+'Z' AS createdAt,
 			CONVERT(varchar(23),ExpiresAt,126)+'Z' AS expiresAt, ReadyForRevocationReview AS review
-			FROM dbo.fn_FindIdleKeys(CONVERT(datetime2(3), @to))`,
+			FROM [read].IdleKeys(CONVERT(datetime2(3), @to))`,
 		orderBy: "CreatedAt, KeyID", clock: true,
 	},
 	"spikes": {
 		query: `SELECT CONVERT(varchar(20), OrgID) AS orgId, OrgName AS name, CONVERT(char(10),SpendDate,126) AS spendDate,
 			CONVERT(varchar(48),TodaySpend) AS todaySpend, CONVERT(varchar(48),PreviousPeak) AS previousPeak, ObservedDays AS observedDays
-			FROM dbo.fn_FindSpendSpikes(CONVERT(datetime2(3), @to))`,
+			FROM [read].SpendSpikes(CONVERT(datetime2(3), @to))`,
 		orderBy: "TodaySpend DESC, OrgID", clock: true,
 	},
 	"project-ranks": {
 		query: `SELECT CONVERT(varchar(20), OrgID) AS orgId, CONVERT(varchar(20), ProjectID) AS projectId, ProjectName AS projectName,
 			CONVERT(varchar(48),TotalChargedCost) AS chargedCost, SpendRank AS rank
-			FROM dbo.fn_GetProjectSpendRanks(CONVERT(datetime2(3),@from), CONVERT(datetime2(3),@to))`,
+			FROM [read].ProjectSpendRanks(CONVERT(datetime2(3),@from), CONVERT(datetime2(3),@to))`,
 		orderBy: "OrgID, SpendRank, ProjectID", period: true,
 	},
 }
@@ -74,7 +74,7 @@ func (s *Store) Dashboard(ctx context.Context, section string, filter Filter) (j
 			query: `SELECT CONVERT(varchar(20),ModelID) AS modelId, ModelCode AS modelCode, RequestCount AS requestCount,
 				CONVERT(varchar(48),TotalChargedCost) AS chargedCost, CONVERT(varchar(48),ScopeTotalChargedCost) AS total,
 				RevenueRank AS rank, CostShare AS share
-				FROM dbo.fn_GetModelCostShares(@org, CONVERT(datetime2(3),@from), CONVERT(datetime2(3),@to))`,
+				FROM [read].ModelCostShares(@org, CONVERT(datetime2(3),@from), CONVERT(datetime2(3),@to))`,
 			orderBy: "RevenueRank, ModelID", period: true,
 		}
 		var scope any
@@ -108,10 +108,10 @@ func (s *Store) Overview(ctx context.Context, id int64, days int, now time.Time)
 	var cap sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT o.OrgName, CONVERT(varchar(32),o.WalletBalance),
 		CONVERT(varchar(32),o.MonthlyBudgetCap), CONVERT(varchar(48),COALESCE((SELECT SUM(h.ChargedCost)
-			FROM dbo.vw_UsageHistory h INNER JOIN dbo.APIKeys k ON k.KeyID=h.KeyID
-			INNER JOIN dbo.Projects p ON p.ProjectID=k.ProjectID
+			FROM meter.UsageHistory h INNER JOIN iam.KeyMetadata k ON k.KeyID=h.KeyID
+			INNER JOIN org.Projects p ON p.ProjectID=k.ProjectID
 			WHERE p.OrgID=o.OrgID AND h.RequestedAt>=CONVERT(datetime2(3),@month) AND h.RequestedAt<CONVERT(datetime2(3),@now)),0))
-		FROM dbo.Organizations o WHERE o.OrgID=@org`, sql.Named("month", month), sql.Named("now", now),
+		FROM org.Organizations o WHERE o.OrgID=@org`, sql.Named("month", month), sql.Named("now", now),
 		sql.Named("org", id)).Scan(&name, &wallet, &cap, &spent)
 	if err != nil {
 		return nil, err
@@ -129,8 +129,8 @@ func (s *Store) Overview(ctx context.Context, id int64, days int, now time.Time)
 	}
 	buckets, err := s.db.QueryContext(ctx, `SELECT CONVERT(char(10),CONVERT(date,h.RequestedAt
 		AT TIME ZONE 'UTC' AT TIME ZONE 'Iran Standard Time'),126), CONVERT(varchar(48),SUM(h.ChargedCost)), COUNT_BIG(*)
-		FROM dbo.vw_UsageHistory h INNER JOIN dbo.APIKeys k ON k.KeyID=h.KeyID
-		INNER JOIN dbo.Projects p ON p.ProjectID=k.ProjectID
+		FROM meter.UsageHistory h INNER JOIN iam.KeyMetadata k ON k.KeyID=h.KeyID
+		INNER JOIN org.Projects p ON p.ProjectID=k.ProjectID
 		WHERE p.OrgID=@org AND h.RequestedAt>=CONVERT(datetime2(3),@start) AND h.RequestedAt<CONVERT(datetime2(3),@now)
 		GROUP BY CONVERT(date,h.RequestedAt AT TIME ZONE 'UTC' AT TIME ZONE 'Iran Standard Time')`,
 		sql.Named("org", id), sql.Named("start", start), sql.Named("now", now))

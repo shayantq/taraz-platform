@@ -27,4 +27,5 @@ sqlcmd+=(-l 15)
 "${sqlcmd[@]}" -d TarazDemo -Q "IF OBJECT_ID(N'dbo.sp_ProcessAPIRequest', N'P') IS NULL OR OBJECT_ID(N'dbo.sp_ArchiveOldUsageLogs', N'P') IS NULL OR OBJECT_ID(N'dbo.vw_UsageHistory', N'V') IS NULL THROW 52100, 'Complete phases 2 through 4 first.', 1;"
 "${sqlcmd[@]}" -d TarazDemo -i /sql/phase-3/03-credit-and-key-procedures.sql
 "${sqlcmd[@]}" -d TarazDemo -i /sql/phase-6/01-api-access.sql
+"${sqlcmd[@]}" -d TarazDemo -i /sql/nextgen/01-module-contracts.sql
 "${sqlcmd[@]}" -d master -i /sql/phase-6/02-api-login.sql

@@ -34,7 +34,7 @@ func (s *Store) TopUp(ctx context.Context, orgID int64, operation string, input 
 	var txID int64
 	var receipt TopUpReceipt
 	err = s.db.QueryRowContext(ctx,
-		`EXEC dbo.sp_TopUpOrganizationCredit @OrgID=@org, @Amount=@amount, @Description=@note, @OperationID=@operation`,
+		`EXEC funds.TopUpDemoWallet @OrgID=@org, @Amount=@amount, @Description=@note, @OperationID=@operation`,
 		sql.Named("org", orgID), sql.Named("amount", amount), sql.Named("note", note), sql.Named("operation", operation),
 	).Scan(new(any), new(any), &txID, &receipt.WalletBalance, &receipt.Status, &receipt.RecordedAt, &receipt.Replayed)
 	if err != nil {
@@ -68,7 +68,7 @@ type SimulationReceipt struct {
 func (s *Store) ApplySimulation(ctx context.Context, keyHash, requestID string, input meter.Simulation) (SimulationReceipt, int64, error) {
 	result := SimulationReceipt{RequestID: requestID}
 	var logID, orgID, projectID int64
-	err := s.db.QueryRowContext(ctx, `EXEC dbo.sp_ProcessAPIRequest
+	err := s.db.QueryRowContext(ctx, `EXEC funds.ApplyDemoUsage
 		@KeyHash=@hash, @ModelCode=@model, @PromptTokens=@prompt, @CompletionTokens=@completion,
 		@LatencyMs=@latency, @StatusCode=@status, @RequestID=@request`,
 		sql.Named("hash", keyHash), sql.Named("model", input.ModelCode), sql.Named("prompt", input.PromptTokens),

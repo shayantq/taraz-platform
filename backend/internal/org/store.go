@@ -10,7 +10,6 @@ import (
 	mssql "github.com/microsoft/go-mssqldb"
 
 	"taraz/demo/internal/core"
-	"taraz/demo/internal/core/sqlserver"
 )
 
 var ErrDuplicateProject = errors.New("duplicate project name")
@@ -53,7 +52,7 @@ func (s *Store) SaveOrganization(ctx context.Context, orgID *int64, input Organi
 		budget = value
 	}
 	var id int64
-	err := s.db.QueryRowContext(ctx, `EXEC dbo.sp_SaveTarazOrganization
+	err := s.db.QueryRowContext(ctx, `EXEC org.SaveOrganization
 		@OrgID=@org, @Name=@name, @Email=@email, @Phone=@phone, @ParentID=@parent, @Budget=@budget, @Status=@status`,
 		sql.Named("org", idParam), sql.Named("name", name), sql.Named("email", email), sql.Named("phone", phone),
 		sql.Named("parent", parentID), sql.Named("budget", budget), sql.Named("status", status)).Scan(&id)
@@ -88,8 +87,7 @@ func (s *Store) CreateProject(ctx context.Context, orgID int64, input ProjectDra
 		return 0, err
 	}
 	var id int64
-	err = s.db.QueryRowContext(ctx, `INSERT dbo.Projects (OrgID, ProjectName, ProjectBudgetCap, IsActive)
-		OUTPUT inserted.ProjectID SELECT OrgID, @name, @budget, @active FROM dbo.Organizations WHERE OrgID=@org`,
+	err = s.db.QueryRowContext(ctx, `EXEC org.CreateProject @OrgID=@org, @Name=@name, @Budget=@budget, @Active=@active`,
 		sql.Named("org", orgID), sql.Named("name", name), sql.Named("budget", budget),
 		sql.Named("active", *input.Active)).Scan(&id)
 	return id, projectError(err)
@@ -100,8 +98,8 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, input ProjectDraft)
 	if err != nil {
 		return err
 	}
-	err = sqlserver.Affected(s.db.ExecContext(ctx,
-		`UPDATE dbo.Projects SET ProjectName=@name, ProjectBudgetCap=@budget, IsActive=@active WHERE ProjectID=@id`,
-		sql.Named("id", id), sql.Named("name", name), sql.Named("budget", budget), sql.Named("active", *input.Active)))
+	_, err = s.db.ExecContext(ctx,
+		`EXEC org.UpdateProject @ProjectID=@id, @Name=@name, @Budget=@budget, @Active=@active`,
+		sql.Named("id", id), sql.Named("name", name), sql.Named("budget", budget), sql.Named("active", *input.Active))
 	return projectError(err)
 }

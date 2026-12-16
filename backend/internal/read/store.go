@@ -45,25 +45,25 @@ var collections = map[Collection]collection{
 			CONVERT(varchar(20), ParentOrgID) AS parentId, Email AS email, COALESCE(Phone, N'') AS phone,
 			CONVERT(varchar(32), WalletBalance) AS wallet, CONVERT(varchar(32), MonthlyBudgetCap) AS budget,
 			LOWER(Status) AS status, CASE SuspensionReason WHEN 'CreditExhausted' THEN 'credit' WHEN 'Manual' THEN 'manual' END AS suspensionReason,
-			CONVERT(varchar(23), JoinedAt, 126) + 'Z' AS createdAt FROM dbo.Organizations`,
+			CONVERT(varchar(23), JoinedAt, 126) + 'Z' AS createdAt FROM org.Organizations`,
 		id: "OrgID", orderBy: "OrgID",
 	},
 	"projects": {
 		query: `SELECT CONVERT(varchar(20), ProjectID) AS id, CONVERT(varchar(20), OrgID) AS orgId, ProjectName AS name,
-			CONVERT(varchar(32), ProjectBudgetCap) AS budget, IsActive AS active FROM dbo.Projects`,
+			CONVERT(varchar(32), ProjectBudgetCap) AS budget, IsActive AS active FROM org.Projects`,
 		id: "ProjectID", parent: "OrgID", orderBy: "ProjectID",
 	},
 	"keys": {
 		query: `SELECT CONVERT(varchar(20), KeyID) AS id, CONVERT(varchar(20), ProjectID) AS projectId,
 			COALESCE(DisplayName, CONVERT(nvarchar(160), KeyPrefix)) AS name, KeyPrefix AS prefix, RateLimitPerMin AS rpm,
 			CONVERT(varchar(23), ExpiresAt, 126) + 'Z' AS expiresAt, IsRevoked AS revoked,
-			CONVERT(varchar(23), CreatedAt, 126) + 'Z' AS createdAt FROM dbo.APIKeys`,
+			CONVERT(varchar(23), CreatedAt, 126) + 'Z' AS createdAt FROM iam.KeyMetadata`,
 		id: "KeyID", parent: "ProjectID", orderBy: "KeyID",
 	},
 	"models": {
 		query: `SELECT CONVERT(varchar(20), ModelID) AS id, ModelCode AS code, ModelCode AS name, ProviderName AS provider,
 			CONVERT(varchar(32), InputCostPer1K) AS inputRate, CONVERT(varchar(32), OutputCostPer1K) AS outputRate,
-			IsDeprecated AS deprecated, 'violet' AS tone FROM dbo.AIModels`,
+			IsDeprecated AS deprecated, 'violet' AS tone FROM models.Catalog`,
 		id: "ModelID", orderBy: "ModelID",
 	},
 	"ledger": {
@@ -72,7 +72,7 @@ var collections = map[Collection]collection{
 			CASE WHEN tx.Amount <= 0 AND tx.TransactionType <> 'TopUp' THEN 'deduction' ELSE 'top_up' END AS kind,
 			tx.TransactionType AS type, CONVERT(varchar(32), ABS(tx.Amount)) AS amount, CONVERT(varchar(32), tx.BalanceAfter) AS balance,
 			COALESCE(tx.Description, N'') AS note, CONVERT(varchar(23), tx.RecordedAt, 126) + 'Z' AS createdAt
-			FROM dbo.CreditTransactions AS tx LEFT JOIN dbo.RequestReceipts AS receipt
+			FROM funds.Ledger AS tx LEFT JOIN funds.UsageReceiptReferences AS receipt
 			ON receipt.KeyID = tx.RelatedKeyID AND receipt.RequestID = tx.RequestID`,
 		id: "tx.TransactionID", parent: "tx.OrgID", orderBy: "tx.TransactionID DESC",
 	},
@@ -84,14 +84,14 @@ var collections = map[Collection]collection{
 			CONVERT(varchar(20), OrgID) AS orgId, CONVERT(varchar(20), ProjectID) AS projectId,
 			CONVERT(char(7), PeriodStart, 126) AS month, CONVERT(varchar(23), CreatedAt, 126) + 'Z' AS createdAt,
 			IsRead AS [read], CONVERT(varchar(32), Spend) AS spend, CONVERT(varchar(32), BudgetCap) AS budget
-			FROM dbo.QuotaAlerts`,
+			FROM notify.Alerts`,
 		id: "AlertID", parent: "OrgID", orderBy: "AlertID DESC",
 	},
 	"pricing": {
 		query: `SELECT CONVERT(varchar(20), AuditID) AS id, CONVERT(varchar(20), ModelID) AS modelId,
 			CONVERT(varchar(32), OldInputCost) AS beforeInput, CONVERT(varchar(32), OldOutputCost) AS beforeOutput,
 			CONVERT(varchar(32), NewInputCost) AS afterInput, CONVERT(varchar(32), NewOutputCost) AS afterOutput,
-			CONVERT(varchar(23), ChangedAt, 126) + 'Z' AS createdAt FROM dbo.PricingAuditLogs`,
+			CONVERT(varchar(23), ChangedAt, 126) + 'Z' AS createdAt FROM price.Changes`,
 		id: "AuditID", parent: "ModelID", orderBy: "AuditID DESC",
 	},
 }
@@ -173,7 +173,7 @@ func (s *Store) Archive(ctx context.Context) (int, error) {
 	total := 0
 	for {
 		var moved int
-		err := s.db.QueryRowContext(ctx, "EXEC dbo.sp_ArchiveOldUsageLogs @BatchSize=@batch",
+		err := s.db.QueryRowContext(ctx, "EXEC [read].ArchiveDemoUsage @BatchSize=@batch",
 			sql.Named("batch", batch)).Scan(new(any), new(any), new(any), &moved)
 		if err != nil {
 			return 0, err

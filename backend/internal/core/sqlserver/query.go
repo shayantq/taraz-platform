@@ -16,14 +16,3 @@ func ReadJSON(ctx context.Context, db *sql.DB, query string, args ...any) (json.
 	err := db.QueryRowContext(ctx, "SELECT "+JSONExpression(query), args...).Scan(&result)
 	return json.RawMessage(result), err
 }
-
-func Affected(result sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err == nil && count == 0 {
-		return sql.ErrNoRows
-	}
-	return err
-}

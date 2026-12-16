@@ -71,6 +71,7 @@ case "$1" in
             phase-7/03-trace-request.sql phase-7/04-check-usage-functions.sql
         )
         run_sql "${files[@]}"
+        run_sql nextgen/01-module-contracts.sql nextgen/tests/01-check-module-contracts.sql
         ;;
     index)
         sql_width=65535

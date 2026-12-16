@@ -5,7 +5,6 @@ import (
 	"database/sql"
 
 	"taraz/demo/internal/core"
-	"taraz/demo/internal/core/sqlserver"
 )
 
 type Store struct{ db *sql.DB }
@@ -24,7 +23,7 @@ func (s *Store) UpdateModel(ctx context.Context, id int64, input ModelDraft) err
 	if inputErr != nil || outputErr != nil || input.Deprecated == nil {
 		return core.ErrInvalidInput
 	}
-	return sqlserver.Affected(s.db.ExecContext(ctx, `UPDATE dbo.AIModels
-		SET InputCostPer1K=@input, OutputCostPer1K=@output, IsDeprecated=@deprecated WHERE ModelID=@id`,
-		sql.Named("input", in), sql.Named("output", out), sql.Named("deprecated", *input.Deprecated), sql.Named("id", id)))
+	_, err := s.db.ExecContext(ctx, `EXEC price.UpdateDemoModel @ModelID=@id, @InputRate=@input, @OutputRate=@output, @Deprecated=@deprecated`,
+		sql.Named("input", in), sql.Named("output", out), sql.Named("deprecated", *input.Deprecated), sql.Named("id", id))
+	return err
 }

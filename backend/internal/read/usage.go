@@ -44,11 +44,11 @@ const usageSelect = `SELECT TOP (@take) CONVERT(varchar(20), h.UsageLogID) AS id
 	CONVERT(varchar(32), h.AppliedOutputRate) AS outputRate, CONVERT(varchar(32), h.CalculatedCost) AS calculated,
 	CONVERT(varchar(32), h.ChargedCost) AS charged, h.LatencyMs AS latency, h.StatusCode AS status,
 	CONVERT(varchar(23), h.RequestedAt, 126) + 'Z' AS requestedAt, h.IsArchived AS archived
-	FROM dbo.vw_UsageHistory AS h
-	INNER JOIN dbo.APIKeys AS k ON k.KeyID=h.KeyID
-	INNER JOIN dbo.Projects AS p ON p.ProjectID=k.ProjectID
-	INNER JOIN dbo.Organizations AS o ON o.OrgID=p.OrgID
-	INNER JOIN dbo.AIModels AS m ON m.ModelID=h.ModelID`
+	FROM meter.UsageHistory AS h
+	INNER JOIN iam.KeyMetadata AS k ON k.KeyID=h.KeyID
+	INNER JOIN org.Projects AS p ON p.ProjectID=k.ProjectID
+	INNER JOIN org.Organizations AS o ON o.OrgID=p.OrgID
+	INNER JOIN models.Catalog AS m ON m.ModelID=h.ModelID`
 
 type Filter struct {
 	from, to     time.Time
@@ -205,7 +205,7 @@ func (s *Store) UsageByID(ctx context.Context, id int64) (UsageRow, error) {
 
 func (s *Store) ProjectUsage(ctx context.Context, project int64, filter Filter) (json.RawMessage, error) {
 	var found int
-	if err := s.db.QueryRowContext(ctx, "SELECT ProjectID FROM dbo.Projects WHERE ProjectID=@project",
+	if err := s.db.QueryRowContext(ctx, "SELECT ProjectID FROM org.Projects WHERE ProjectID=@project",
 		sql.Named("project", project)).Scan(&found); err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func (s *Store) ProjectUsage(ctx context.Context, project int64, filter Filter) 
 		RequestCount AS requestCount, TotalPromptTokens AS promptTokens, TotalCompletionTokens AS completionTokens,
 		CONVERT(varchar(48), TotalCalculatedCost) AS calculatedCost, CONVERT(varchar(48), TotalChargedCost) AS chargedCost,
 		AvgLatencyMs AS averageLatencyMs, FailedRequests AS failedRequests
-		FROM dbo.fn_GetProjectUsageReport(@project, CONVERT(datetime2(3), @from), CONVERT(datetime2(3), @to))
+		FROM [read].ProjectUsage(@project, CONVERT(datetime2(3), @from), CONVERT(datetime2(3), @to))
 		ORDER BY TotalChargedCost DESC, ModelID`, sql.Named("project", project),
 		sql.Named("from", reportStart(filter)), sql.Named("to", filter.to))
 }

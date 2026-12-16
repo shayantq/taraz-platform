@@ -53,7 +53,7 @@ func (k *Keys) Issue(ctx context.Context, project int64, input KeyDraft, now tim
 	}
 	var id int64
 	err = k.db.QueryRowContext(ctx,
-		`EXEC dbo.sp_IssueAPIKey @ProjectID=@project, @KeyPrefix=@prefix, @KeyHash=@hash,
+		`EXEC iam.IssueKey @ProjectID=@project, @KeyPrefix=@prefix, @KeyHash=@hash,
 			@RateLimitPerMin=@rpm, @ExpiresAt=@expiry, @DisplayName=@name`,
 		sql.Named("project", project), sql.Named("prefix", prefix), sql.Named("hash", HashKey(secret)),
 		sql.Named("rpm", input.RPM), sql.Named("expiry", expiry), sql.Named("name", name),
@@ -67,7 +67,7 @@ func (k *Keys) Issue(ctx context.Context, project int64, input KeyDraft, now tim
 func (k *Keys) Rotate(ctx context.Context, id int64) (int64, string, error) {
 	var rpm int
 	var expiresAt sql.NullTime
-	err := k.db.QueryRowContext(ctx, `SELECT RateLimitPerMin, ExpiresAt FROM dbo.APIKeys WHERE KeyID=@id`,
+	err := k.db.QueryRowContext(ctx, `SELECT RateLimitPerMin, ExpiresAt FROM iam.KeyMetadata WHERE KeyID=@id`,
 		sql.Named("id", id)).Scan(&rpm, &expiresAt)
 	if err != nil {
 		return 0, "", err
@@ -82,7 +82,7 @@ func (k *Keys) Rotate(ctx context.Context, id int64) (int64, string, error) {
 	}
 	var replacement int64
 	err = k.db.QueryRowContext(ctx,
-		`EXEC dbo.sp_RotateAPIKey @OldKeyID=@id, @NewKeyPrefix=@prefix, @NewKeyHash=@hash,
+		`EXEC iam.RotateKey @OldKeyID=@id, @NewKeyPrefix=@prefix, @NewKeyHash=@hash,
 			@NewRateLimitPerMin=@rpm, @NewExpiresAt=@expiry`, sql.Named("id", id),
 		sql.Named("prefix", prefix), sql.Named("hash", HashKey(secret)), sql.Named("rpm", rpm), sql.Named("expiry", expiry),
 	).Scan(new(any), &replacement, new(any), new(any), new(any), new(any), new(any))
@@ -93,6 +93,6 @@ func (k *Keys) Rotate(ctx context.Context, id int64) (int64, string, error) {
 }
 
 func (k *Keys) Revoke(ctx context.Context, id int64) error {
-	_, err := k.db.ExecContext(ctx, "EXEC dbo.sp_RevokeAPIKey @KeyID=@id", sql.Named("id", id))
+	_, err := k.db.ExecContext(ctx, "EXEC iam.RevokeKey @KeyID=@id", sql.Named("id", id))
 	return err
 }
