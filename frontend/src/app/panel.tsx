@@ -1,34 +1,19 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Building2, Cpu, FlaskConical, KeyRound, LayoutDashboard, LoaderCircle, LogOut, Menu, Wallet, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { LayoutDashboard, LoaderCircle, LogOut, Menu, X } from 'lucide-react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiRequestError, billingApi as api } from '@/api/http'
 import type { OperatorSession } from '@/api/contract'
-import { Brand } from '@/ui/brand'
-import { Button } from '@/ui/button'
+import { Brand } from '@/shared/ui/brand'
+import { Button } from '@/shared/ui/button'
 
-const Dashboard = lazy(() => import('./dashboard'))
-const Organizations = lazy(() => import('./management/organizations-page').then(module => ({ default: module.OrganizationsPage })))
-const Keys = lazy(() => import('./management/keys-page').then(module => ({ default: module.KeysPage })))
-const Models = lazy(() => import('./management/models-page').then(module => ({ default: module.ModelsPage })))
-const WalletPage = lazy(() => import('./management/wallet-page').then(module => ({ default: module.WalletPage })))
-const Simulator = lazy(() => import('./simulator').then(module => ({ default: module.SimulatorPage })))
-const Monitoring = lazy(() => import('./monitoring').then(module => ({ default: module.MonitoringPage })))
-
-const navigation = [
-  { path: '/dashboard', label: 'نمای کلی', icon: LayoutDashboard },
-  { path: '/dashboard/organizations', label: 'سازمان‌ها و پروژه‌ها', icon: Building2 },
-  { path: '/dashboard/keys', label: 'کلیدهای API', icon: KeyRound },
-  { path: '/dashboard/models', label: 'مدل‌ها و تعرفه‌ها', icon: Cpu },
-  { path: '/dashboard/wallet', label: 'کیف پول', icon: Wallet },
-  { path: '/dashboard/simulator', label: 'شبیه‌ساز درخواست', icon: FlaskConical },
-  { path: '/dashboard/monitoring', label: 'گزارش‌ها و هشدارها', icon: Activity },
-] as const
+import { usePanelData } from './panel-data'
+import { findPanelRoute, panelRoutes } from './panel-routes'
 
 function PanelNavigation({ mobile = false }: { mobile?: boolean }) {
   return <nav className="panel-nav" aria-label="بخش‌های داشبورد">
-    {navigation.map(({ path, label, icon: Icon }) => {
+    {panelRoutes.map(({ path, label, icon: Icon }) => {
       const link = <NavLink to={path} end key={path}><Icon size={19} aria-hidden />{label}</NavLink>
       return mobile ? <Dialog.Close key={path} asChild>{link}</Dialog.Close> : link
     })}
@@ -41,15 +26,16 @@ function Loading() {
   </div>
 }
 
-export default function Panel({ session, onSignOut }: {
+export default function Panel({ session, onSignOut, appearance }: {
   session: OperatorSession
   onSignOut: () => Promise<void>
+  appearance: ReactNode
 }) {
   const [logoutError, setLogoutError] = useState(false)
   const query = useQueryClient()
   const { pathname, hash } = useLocation()
-  const queryKey = ['billing-snapshot', session.operator.id] as const
-  const { data: state, error, isError, refetch } = useQuery({ queryKey, queryFn: ({ signal }) => api.getSnapshot(signal) })
+  const page = findPanelRoute(pathname.toLowerCase())
+  const { state, error, refresh } = usePanelData(session.operator.id, page?.history ?? true)
 
   useEffect(() => {
     if (!hash) window.scrollTo(0, 0)
@@ -61,10 +47,6 @@ export default function Panel({ session, onSignOut }: {
     }
   }, [error, query])
 
-  async function refresh() {
-    await query.invalidateQueries({ queryKey, exact: true }, { throwOnError: true })
-  }
-
   async function signOut() {
     setLogoutError(false)
     try {
@@ -74,7 +56,6 @@ export default function Panel({ session, onSignOut }: {
     }
   }
 
-  const page = navigation.find(item => item.path === pathname || item.path + '/' === pathname)
   const PageIcon = page?.icon ?? LayoutDashboard
 
   return <div className="dashboard">
@@ -95,7 +76,7 @@ export default function Panel({ session, onSignOut }: {
         <div className="desktop-context"><PageIcon size={19} aria-hidden /> {page?.label ?? 'پنل مدیریت مصرف'}</div>
         <div className="mobile-brand"><Brand /></div>
         <div className="top-actions">
-          <span className="demo-label">SQL Server</span>
+          {appearance}
           <Button variant="ghost" size="icon" className="mobile-exit" aria-label="خروج از پنل" onClick={() => { void signOut() }}>
             <LogOut size={19} aria-hidden />
           </Button>
@@ -120,23 +101,22 @@ export default function Panel({ session, onSignOut }: {
       </header>
       <main className="dashboard-main" id="panel-main" tabIndex={-1}>
         {logoutError && <p className="notice notice-error snapshot-warning" role="alert">ارتباط برای خروج برقرار نشد. دوباره تلاش کنید.</p>}
-        {isError && !state ? <div className="panel report-state" role="alert">
+        {error && !state ? <div className="panel report-state" role="alert">
           دریافت اطلاعات از سرویس تراز ممکن نشد.
-          <Button variant="outline" onClick={() => { void refetch() }}>تلاش دوباره</Button>
+          <Button variant="outline" onClick={() => { void refresh().catch(() => undefined) }}>تلاش دوباره</Button>
         </div> : !state ? <Loading /> : (
           <>
-            {isError && <p className="notice notice-error snapshot-warning" role="alert">
+            {error && <p className="notice notice-error snapshot-warning" role="alert">
               داده‌ها تازه نشدند. آخرین اطلاعات خوانده‌شده نمایش داده می‌شود.
             </p>}
             <Suspense fallback={<Loading />}>
               <Routes>
-                <Route index element={<Dashboard state={state} />} />
-                <Route path="organizations" element={<Organizations api={api} state={state} refresh={refresh} />} />
-                <Route path="keys" element={<Keys api={api} state={state} refresh={refresh} />} />
-                <Route path="models" element={<Models api={api} state={state} refresh={refresh} />} />
-                <Route path="wallet" element={<WalletPage api={api} state={state} refresh={refresh} />} />
-                <Route path="simulator" element={<Simulator api={api} state={state} refresh={refresh} />} />
-                <Route path="monitoring" element={<Monitoring api={api} state={state} refresh={refresh} />} />
+                {panelRoutes.map(({ path, segment, Screen }) => {
+                  const content = <Screen api={api} state={state} refresh={refresh} />
+                  return segment === null
+                    ? <Route key={path} index element={content} />
+                    : <Route key={path} path={segment} element={content} />
+                })}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
             </Suspense>

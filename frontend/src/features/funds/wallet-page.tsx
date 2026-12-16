@@ -4,14 +4,14 @@ import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { MAIN_ORG } from '@/api/seed'
 import { date, monthKey, n, parseAmount, time } from '@/lib/format'
-import { Button } from '@/ui/button'
-import { Badge, Currency, Heading, Notice, Table, dataText, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction } from './shared'
-import type { ManagementProps } from './shared'
+import { Button } from '@/shared/ui/button'
+import { Badge, Currency, Heading, Notice, Table, dataText, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction } from '@/shared/ui/management'
+import type { ManagementProps } from '@/shared/ui/management'
 
 type LedgerFilter = 'all' | 'top_up' | 'deduction'
 const ledgerPageSize = 12
 
-export function WalletPage({ api, state, refresh }: ManagementProps) {
+export function WalletPage({ api, state, refresh }: ManagementProps<'topUp'>) {
   const [params, setParams] = useSearchParams()
   const [filter, setFilter] = useState<LedgerFilter>('all')
   const [page, setPage] = useState(1)

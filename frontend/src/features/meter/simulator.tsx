@@ -7,7 +7,7 @@ import { ApiRequestError } from '@/api/http'
 import { costs } from '@/api/seed'
 import type { AlertKind, BillingApi, DemoSnapshot, RequestErrorCode, SimulationInput, SimulationResult } from '@/api/types'
 import { money, n, parseAmount, pct, rate } from '@/lib/format'
-import { Button } from '@/ui/button'
+import { Button } from '@/shared/ui/button'
 
 type Props = { api: BillingApi; state: DemoSnapshot; refresh: () => Promise<void> }
 

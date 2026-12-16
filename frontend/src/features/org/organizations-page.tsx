@@ -4,12 +4,12 @@ import type { FormEvent, MouseEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { DemoSnapshot, Organization, OrgStatus, Project } from '@/api/types'
 import { fixedUnits, monthKey, parseAmount } from '@/lib/format'
-import { Button } from '@/ui/button'
+import { Button } from '@/shared/ui/button'
 import {
   Badge, Currency, EditorDialog, FormActions, Heading, Notice, Table, dataText,
   focusOrigin, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction,
-} from './shared'
-import type { ManagementProps } from './shared'
+} from '@/shared/ui/management'
+import type { ManagementProps } from '@/shared/ui/management'
 
 const walletPath = (orgId: string) => '/dashboard/wallet?' + new URLSearchParams({ org: orgId })
 const keysPath = (projectId: string) => '/dashboard/keys?' + new URLSearchParams({ project: projectId })
@@ -104,7 +104,7 @@ function ProjectForm({ editor, organizations, spent, action, save }: {
   </form>
 }
 
-export function OrganizationsPage({ api, state, refresh }: ManagementProps) {
+export function OrganizationsPage({ api, state, refresh }: ManagementProps<'saveOrganization' | 'saveProject'>) {
   const [params, setParams] = useSearchParams()
   const orgId = state.organizations.find(org => org.id === params.get('org'))?.id ?? ''
   const [orgEditor, setOrgEditor] = useState<OrgEditorState | null>(null)

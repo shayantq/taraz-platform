@@ -4,13 +4,13 @@ import type { FormEvent, MouseEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { Model } from '@/api/types'
 import { date, fixedUnits, parseAmount, rate, time } from '@/lib/format'
-import { Button } from '@/ui/button'
-import { Badge, EditorDialog, FormActions, Heading, Notice, Table, dataText, focusOrigin, scopeChange, useWriteAction } from './shared'
-import type { ManagementProps } from './shared'
+import { Button } from '@/shared/ui/button'
+import { Badge, EditorDialog, FormActions, Heading, Notice, Table, dataText, focusOrigin, scopeChange, useWriteAction } from '@/shared/ui/management'
+import type { ManagementProps } from '@/shared/ui/management'
 
 const rateMax = 999_999_999_999
 
-export function ModelsPage({ api, state, refresh }: ManagementProps) {
+export function ModelsPage({ api, state, refresh }: ManagementProps<'updateModel'>) {
   const [params, setParams] = useSearchParams()
   const history = params.get('view') === 'history'
   const [editing, setEditing] = useState<Model | null>(null)

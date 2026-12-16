@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light;
+  --font-ui: 'Vazirmatn Variable', Tahoma, sans-serif;
+  --font-code: ui-monospace, Consolas, monospace;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-control: .5rem;
+  --radius-panel: .75rem;
+  --tap-target: 2.75rem;
+  --iris-ink: var(--iris);
+  --night: var(--sidebar);
+  --canvas: #F5F7FC;
+  --surface: #FFFFFF;
+  --raised: #FFFFFF;
+  --sidebar: #EDF1F9;
+  --selected: #EBEDFF;
+  --ink: #17233B;
+  --muted: #4F5F79;
+  --line: #DCE3F0;
+  --control: #79869D;
+  --iris: #4035BC;
+  --on-accent: #FFFFFF;
+  --focus: #5145CD;
+  --info-text: #194C98;
+  --info-surface: #E8F1FF;
+  --success-text: #0F633D;
+  --success-surface: #E6F5ED;
+  --warning-text: #85490B;
+  --warning-surface: #FFF3DB;
+  --error-text: #9D233B;
+  --error-surface: #FDECF0;
+}
+
+:root[lang='en'] {
+  --font-ui: system-ui, sans-serif;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #101522;
+  --surface: #181F30;
+  --raised: #222B3F;
+  --sidebar: #0B101B;
+  --selected: #302E58;
+  --ink: #EFF3FB;
+  --muted: #ADBBD1;
+  --line: #344057;
+  --control: #7888A5;
+  --iris: #BFC5FF;
+  --on-accent: #18163E;
+  --focus: #C4C8FF;
+  --info-text: #A8CCFF;
+  --info-surface: #132A4A;
+  --success-text: #92E4B3;
+  --success-surface: #153527;
+  --warning-text: #FFCF86;
+  --warning-surface: #3B2918;
+  --error-text: #FFB3C4;
+  --error-surface: #431F30;
+}

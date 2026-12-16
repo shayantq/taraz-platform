@@ -1,5 +1,5 @@
 import type { DemoSnapshot, UsageLog } from '@/api/types'
-import { DAY_MS, dayKey, monthKey, recentDays } from './format'
+import { DAY_MS, dayKey, monthKey, recentDays } from '@/lib/format'
 
 export type ReportPeriod = 'week' | 'month' | '30-days' | 'all'
 export type HistoryRow = UsageLog & { archived: boolean }

@@ -75,7 +75,7 @@ function usage(row: WireLog): UsageLog {
   }
 }
 
-async function loadHistory(signal?: AbortSignal) {
+export async function getDemoUsageHistory(signal?: AbortSignal): Promise<Pick<DemoSnapshot, 'logs' | 'archive'>> {
   const logs: UsageLog[] = []
   const archive: UsageLog[] = []
   const to = new Date().toISOString()
@@ -143,21 +143,26 @@ function nextReceipt(receipt: WireReceipt): SimulationResult {
   }
 }
 
+export async function getDemoMetadata(signal?: AbortSignal): Promise<Omit<DemoSnapshot, 'logs' | 'archive'>> {
+  const snapshot = await read<WireSnapshot>('/dashboard/snapshot', signal)
+  return {
+    ...snapshot,
+    organizations: snapshot.organizations.map(org => ({ ...org, wallet: units(org.wallet), budget: org.budget === null ? null : units(org.budget) })),
+    projects: snapshot.projects.map(project => ({ ...project, budget: units(project.budget) })),
+    models: snapshot.models.map(model => ({ ...model, inputRate: units(model.inputRate, 4), outputRate: units(model.outputRate, 4) })),
+    ledger: snapshot.ledger.map(entry => ({ ...entry, amount: units(entry.amount), balance: units(entry.balance) })),
+    alerts: snapshot.alerts.map(alert => ({ ...alert, spend: units(alert.spend), budget: alert.budget === null ? null : units(alert.budget) })),
+    pricing: snapshot.pricing.map(entry => ({
+      ...entry, beforeInput: units(entry.beforeInput, 4), beforeOutput: units(entry.beforeOutput, 4),
+      afterInput: units(entry.afterInput, 4), afterOutput: units(entry.afterOutput, 4),
+    })),
+  }
+}
+
 export const billingApi: BillingApi = {
   async getSnapshot(signal) {
-    const [snapshot, history] = await Promise.all([read<WireSnapshot>('/dashboard/snapshot', signal), loadHistory(signal)])
-    return {
-      ...snapshot, ...history,
-      organizations: snapshot.organizations.map(org => ({ ...org, wallet: units(org.wallet), budget: org.budget === null ? null : units(org.budget) })),
-      projects: snapshot.projects.map(project => ({ ...project, budget: units(project.budget) })),
-      models: snapshot.models.map(model => ({ ...model, inputRate: units(model.inputRate, 4), outputRate: units(model.outputRate, 4) })),
-      ledger: snapshot.ledger.map(entry => ({ ...entry, amount: units(entry.amount), balance: units(entry.balance) })),
-      alerts: snapshot.alerts.map(alert => ({ ...alert, spend: units(alert.spend), budget: alert.budget === null ? null : units(alert.budget) })),
-      pricing: snapshot.pricing.map(entry => ({
-        ...entry, beforeInput: units(entry.beforeInput, 4), beforeOutput: units(entry.beforeOutput, 4),
-        afterInput: units(entry.afterInput, 4), afterOutput: units(entry.afterOutput, 4),
-      })),
-    }
+    const [metadata, history] = await Promise.all([getDemoMetadata(signal), getDemoUsageHistory(signal)])
+    return { ...metadata, ...history }
   },
   async saveOrganization(draft, id) {
     const body = { ...draft, budget: draft.budget === null ? null : fixedUnits(draft.budget) }

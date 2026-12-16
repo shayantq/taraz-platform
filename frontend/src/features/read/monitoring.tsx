@@ -8,10 +8,10 @@ import { ApiRequestError, downloadUsageReport } from '@/api/http'
 import {
   hierarchySpend, idleKeys, modelReports, monthlyCreditFlow, projectDetails, projectRanks,
   ranksByOrganization, scopedHistory, spendSpikes, usageHistory,
-} from '@/lib/billing-reports'
-import type { HistoryRow, ReportPeriod } from '@/lib/billing-reports'
+} from './billing-reports'
+import type { HistoryRow, ReportPeriod } from './billing-reports'
 import { date, DAY_MS, money, monthKey, monthLabel, n, rate, time } from '@/lib/format'
-import { Button } from '@/ui/button'
+import { Button } from '@/shared/ui/button'
 
 type Props = { api: BillingApi; state: DemoSnapshot; refresh: () => Promise<void> }
 

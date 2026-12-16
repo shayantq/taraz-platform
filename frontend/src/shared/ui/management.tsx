@@ -5,9 +5,13 @@ import type { ReactNode } from 'react'
 import type { useSearchParams } from 'react-router-dom'
 import type { BillingApi, DemoSnapshot, Organization, OrgStatus } from '@/api/types'
 import { money } from '@/lib/format'
-import { Button } from '@/ui/button'
+import { Button } from '@/shared/ui/button'
 
-export type ManagementProps = { api: BillingApi; state: DemoSnapshot; refresh: () => Promise<void> }
+export type ManagementProps<Command extends keyof BillingApi = keyof BillingApi> = {
+  api: Pick<BillingApi, Command>
+  state: DemoSnapshot
+  refresh: () => Promise<void>
+}
 type NoticeState = { message: string; kind: 'error' | 'success'; code?: string; uncertain?: boolean }
 
 export const moneyMax = Number.MAX_SAFE_INTEGER
@@ -25,7 +29,7 @@ export function Notice({ value }: { value: NoticeState | null }) {
   return <p className={'notice' + (value.kind === 'error' ? ' notice-error' : '')} role={value.kind === 'error' ? 'alert' : 'status'}>{value.message}</p>
 }
 
-export function useWriteAction(refresh: ManagementProps['refresh']) {
+export function useWriteAction(refresh: () => Promise<void>) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const inflight = useRef(false)
@@ -93,7 +97,7 @@ export function EditorDialog({ title, description, busy = false, onClose, restor
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose() }}>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay" />
-      <Dialog.Content className="dialog-content" dir="rtl" onCloseAutoFocus={event => {
+      <Dialog.Content className="dialog-content" onCloseAutoFocus={event => {
         event.preventDefault()
         restoreFocus()
       }}>

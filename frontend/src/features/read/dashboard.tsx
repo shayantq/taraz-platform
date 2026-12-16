@@ -9,7 +9,7 @@ import { getPreviewOverview } from '@/api/preview'
 import { MAIN_ORG } from '@/api/seed'
 import type { DemoSnapshot } from '@/api/types'
 import { compact, date, monthLabel, n, time } from '@/lib/format'
-import { Button } from '@/ui/button'
+import { Button } from '@/shared/ui/button'
 
 const localDay = new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', timeZone: 'Asia/Tehran' })
 const dayLabel = (value: string) => localDay.format(new Date(value + 'T12:00:00Z'))
@@ -54,19 +54,19 @@ function SpendingChart({ overview, onPeriodChange }: { overview: DashboardOvervi
             <AreaChart data={chart} margin={{ top: 10, right: 12, left: 0, bottom: 4 }} accessibilityLayer>
               <defs>
                 <linearGradient id="usage-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#6354ee" stopOpacity={0.24} />
-                  <stop offset="100%" stopColor="#6354ee" stopOpacity={0.015} />
+                  <stop offset="0%" stopColor="var(--iris)" stopOpacity={0.24} />
+                  <stop offset="100%" stopColor="var(--iris)" stopOpacity={0.015} />
                 </linearGradient>
               </defs>
-              <CartesianGrid stroke="#e9eaf3" strokeDasharray="3 4" vertical={false} />
-              <XAxis dataKey="day" tickFormatter={dayLabel} tick={{ fill: '#536586', fontSize: 12 }} tickMargin={12} tickLine={false} axisLine={false} minTickGap={18} />
-              <YAxis width={58} tickFormatter={compact} tick={{ fill: '#536586', fontSize: 12 }} tickLine={false} axisLine={false} />
+              <CartesianGrid stroke="var(--line)" strokeDasharray="3 4" vertical={false} />
+              <XAxis dataKey="day" tickFormatter={dayLabel} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickMargin={12} tickLine={false} axisLine={false} minTickGap={18} />
+              <YAxis width={58} tickFormatter={compact} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickLine={false} axisLine={false} />
               <Tooltip
-                contentStyle={{ direction: 'rtl', borderRadius: 11, border: '1px solid #e1e5f1', boxShadow: '0 12px 36px rgba(25,37,69,.09)' }}
+                contentStyle={{ direction: 'rtl', borderRadius: 11, backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', boxShadow: '0 12px 36px rgba(25,37,69,.09)' }}
                 labelFormatter={value => dayLabel(String(value))}
                 formatter={(_value, _name, item) => [displayAmount(String(item.payload?.chargedCost ?? '0.00')) + ' تومان', 'برداشت']}
               />
-              <Area type="monotone" dataKey="amount" stroke="#6252eb" strokeWidth={2.75} fill="url(#usage-fill)" isAnimationActive={false} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }} />
+              <Area type="monotone" dataKey="amount" stroke="var(--iris)" strokeWidth={2.75} fill="url(#usage-fill)" isAnimationActive={false} activeDot={{ r: 5, stroke: 'var(--surface)', strokeWidth: 2 }} />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -80,12 +80,12 @@ function BudgetCard({ overview }: { overview: DashboardOverview }) {
   const cap = Number(budget.budgetCap)
   const consumed = cap ? Math.round(100 * Number(budget.monthlySpend) / cap) : 0
   const progress = Math.max(0, Math.min(100, consumed))
-  const color = consumed >= 100 ? '#b82c50' : consumed >= 80 ? '#a25b10' : '#6354ec'
+  const color = consumed >= 100 ? 'var(--error-text)' : consumed >= 80 ? 'var(--warning-text)' : 'var(--iris)'
 
   return (
     <section className="panel budget-panel" aria-labelledby="budget-title">
       <div className="panel-head"><div><h2 id="budget-title">سهمیهٔ ماهانه</h2><p>{monthLabel(overview.month)} · میلادی</p></div><Gauge size={21} aria-hidden /></div>
-      <div className="budget-gauge" style={{ background: 'conic-gradient(' + color + ' ' + progress + '%, #ebedf7 0)' }}
+      <div className="budget-gauge" style={{ background: 'conic-gradient(' + color + ' ' + progress + '%, var(--line) 0)' }}
         role={cap > 0 ? 'progressbar' : undefined} aria-label={cap > 0 ? 'درصد مصرف بودجهٔ ماهانه' : undefined}
         aria-valuenow={cap > 0 ? progress : undefined}>
         <div>

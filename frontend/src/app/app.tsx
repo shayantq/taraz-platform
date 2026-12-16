@@ -1,14 +1,18 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle } from 'lucide-react'
 import { DirectionProvider } from '@radix-ui/react-direction'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import type { SignInInput } from './api/contract'
-import { operatorApi as api } from './api/http'
-import { LoginPage } from './pages/login'
-import { Button } from './ui/button'
+import type { SignInInput } from '@/api/contract'
+import { operatorApi as api } from '@/api/http'
+import { LoginPage } from '@/features/iam/login'
+import { Button } from '@/shared/ui/button'
 
-const Panel = lazy(() => import('./pages/panel'))
+import { AppearanceSelect, useAppearance, localeLayout } from '@/shared/ui/appearance'
+import { panelQueryKey } from './panel-data'
+import { resumePanelPath } from './panel-routes'
+
+const Panel = lazy(() => import('./panel'))
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const sessionQuery = ['session'] as const
 
@@ -16,7 +20,7 @@ function ScreenLoading() {
   return <div className="screen-status" role="status"><LoaderCircle className="spinner" aria-hidden /> در حال آماده‌سازی پنل…</div>
 }
 
-function AppRoutes() {
+function AppRoutes({ appearance }: { appearance: ReactNode }) {
   const query = useQueryClient()
   const location = useLocation()
   const { data: session, isPending, isError, refetch } = useQuery({ queryKey: sessionQuery, queryFn: api.getSession })
@@ -36,7 +40,7 @@ function AppRoutes() {
   async function signOut() {
     await api.signOut()
     query.setQueryData(sessionQuery, null)
-    query.removeQueries({ queryKey: ['billing-snapshot'] })
+    query.removeQueries({ queryKey: panelQueryKey })
   }
 
   if (isPending) return <ScreenLoading />
@@ -45,27 +49,29 @@ function AppRoutes() {
     <Button variant="outline" onClick={() => { void refetch() }}>تلاش دوباره</Button>
   </div>
 
-  const nextPath: unknown = location.state?.next
-  const dashboardPath = typeof nextPath === 'string' && /^\/dashboard(?:\/(?:organizations|keys|models|wallet|simulator|monitoring))?(?:[?#]|$)/.test(nextPath)
-    ? nextPath
-    : '/dashboard'
-
+  const dashboardPath = resumePanelPath(location.state?.next)
   return (
     <Routes>
-      <Route path="/login" element={session ? <Navigate to={dashboardPath} replace /> : <LoginPage onSignIn={signIn} />} />
+      <Route path="/login" element={session ? <Navigate to={dashboardPath} replace /> : <LoginPage onSignIn={signIn} appearance={appearance} />} />
       <Route path="/dashboard/*" element={session ? (
-        <Suspense fallback={<ScreenLoading />}><Panel session={session} onSignOut={signOut} /></Suspense>
+        <Suspense fallback={<ScreenLoading />}><Panel session={session} onSignOut={signOut} appearance={appearance} /></Suspense>
       ) : <Navigate to="/login" replace state={{ next: location.pathname + location.search + location.hash }} />} />
       <Route path="*" element={<Navigate to={session ? '/dashboard' : '/login'} replace />} />
     </Routes>
   )
 }
 
-export function App() {
+export function App({ locale = 'fa' }: { locale?: keyof typeof localeLayout }) {
+  const appearance = useAppearance()
+  const { language, direction } = localeLayout[locale]
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.documentElement.dir = direction
+  }, [language, direction])
   return (
-    <DirectionProvider dir="rtl">
+    <DirectionProvider dir={direction}>
       <BrowserRouter>
-        <QueryClientProvider client={client}><AppRoutes /></QueryClientProvider>
+        <QueryClientProvider client={client}><AppRoutes appearance={<AppearanceSelect {...appearance} />} /></QueryClientProvider>
       </BrowserRouter>
     </DirectionProvider>
   )

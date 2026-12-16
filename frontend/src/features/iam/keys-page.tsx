@@ -5,9 +5,9 @@ import type { FormEvent, MouseEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { DemoSnapshot } from '@/api/types'
 import { date, n, parseAmount, time } from '@/lib/format'
-import { Button } from '@/ui/button'
-import { Badge, EditorDialog, FormActions, Heading, Notice, Table, dataText, focusOrigin, scopeChange, useWriteAction } from './shared'
-import type { ManagementProps } from './shared'
+import { Button } from '@/shared/ui/button'
+import { Badge, EditorDialog, FormActions, Heading, Notice, Table, dataText, focusOrigin, scopeChange, useWriteAction } from '@/shared/ui/management'
+import type { ManagementProps } from '@/shared/ui/management'
 
 const rpmMax = 2_147_483_647
 type VisibleKey = DemoSnapshot['keys'][number]
@@ -46,7 +46,7 @@ function SecretDialog({ raw, onClose, restoreFocus }: { raw: string; onClose: ()
   </EditorDialog>
 }
 
-export function KeysPage({ api, state, refresh }: ManagementProps) {
+export function KeysPage({ api, state, refresh }: ManagementProps<'issueKey' | 'rotateKey' | 'revokeKey'>) {
   const [params, setParams] = useSearchParams()
   const projectId = state.projects.find(project => project.id === params.get('project'))?.id ?? ''
   const [editor, setEditor] = useState<KeyEditorState | null>(null)

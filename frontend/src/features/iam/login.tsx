@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { Activity, Eye, EyeOff, KeyRound, LayoutDashboard, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SignInInput } from '@/api/contract'
 import { ApiRequestError } from '@/api/http'
-import { Brand } from '@/ui/brand'
-import { Button } from '@/ui/button'
+import { Brand } from '@/shared/ui/brand'
+import { Button } from '@/shared/ui/button'
 
 const chartBars = [24, 38, 32, 53, 38, 65, 46, 75, 61, 89, 72, 81, 97, 82]
 
@@ -36,7 +37,7 @@ function LoginPreview() {
   )
 }
 
-export function LoginPage({ onSignIn }: { onSignIn: (input: SignInInput) => Promise<void> }) {
+export function LoginPage({ onSignIn, appearance }: { onSignIn: (input: SignInInput) => Promise<void>; appearance: ReactNode }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
@@ -60,7 +61,7 @@ export function LoginPage({ onSignIn }: { onSignIn: (input: SignInInput) => Prom
   return (
     <main className="login-page">
       <section className="login-main" aria-labelledby="login-heading">
-        <div className="login-top"><Brand /><span className="demo-label">نسخهٔ دمو</span></div>
+        <div className="login-top"><Brand />{appearance}</div>
         <div className="login-body">
           <span className="login-emblem"><KeyRound size={25} aria-hidden /></span>
           <h1 id="login-heading">ورود به پنل</h1>

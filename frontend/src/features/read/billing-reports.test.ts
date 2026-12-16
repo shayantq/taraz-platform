@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { MAIN_KEY, MAIN_MODEL, MAIN_ORG, seedDemo } from '@/api/seed'
 import type { UsageLog } from '@/api/types'
 import { hierarchySpend, idleKeys, modelReports, projectRanks, scopedHistory, spendSpikes, usageHistory } from './billing-reports'
-import { DAY_MS } from './format'
+import { DAY_MS } from '@/lib/format'
 
 const now = new Date('2026-01-01T12:00:00Z')
 
