@@ -1,8 +1,9 @@
-package main
+package read
 
 import (
+	"context"
 	"database/sql"
-	"net/http"
+	"encoding/json"
 	"strconv"
 	"time"
 )
@@ -55,17 +56,7 @@ var reportSections = map[string]reportSection{
 	},
 }
 
-func (a *api) dashboardReport(w http.ResponseWriter, r *http.Request) {
-	section := r.PathValue("section")
-	if section == "overview" {
-		a.overview(w, r)
-		return
-	}
-	filter, err := a.readFilter(r)
-	if err != nil {
-		fail(w, err, "")
-		return
-	}
+func (s *Store) Dashboard(ctx context.Context, section string, filter Filter) (json.RawMessage, error) {
 	if section == "alerts" {
 		constraint := ""
 		var args []any
@@ -73,13 +64,8 @@ func (a *api) dashboardReport(w http.ResponseWriter, r *http.Request) {
 			constraint = " WHERE OrgID=@org"
 			args = append(args, sql.Named("org", filter.org))
 		}
-		items, err := a.readCollection(r.Context(), "alerts", constraint, args...)
-		if err != nil {
-			fail(w, err, "")
-			return
-		}
-		writeJSON(w, 200, pageResponse{Items: items})
-		return
+		items, err := s.readCollection(ctx, Alerts, constraint, args...)
+		return items, err
 	}
 	spec, ok := reportSections[section]
 	var args []any
@@ -102,8 +88,7 @@ func (a *api) dashboardReport(w http.ResponseWriter, r *http.Request) {
 		args = append(args, sql.Named("org", filter.org))
 	}
 	if !ok {
-		fail(w, notFound, "")
-		return
+		return nil, sql.ErrNoRows
 	}
 	if spec.period {
 		args = append(args, sql.Named("from", reportStart(filter)))
@@ -111,33 +96,17 @@ func (a *api) dashboardReport(w http.ResponseWriter, r *http.Request) {
 	if spec.period || spec.clock {
 		args = append(args, sql.Named("to", filter.to))
 	}
-	items, err := a.readJSON(r.Context(), spec.query+" ORDER BY "+spec.orderBy, args...)
-	if err != nil {
-		fail(w, err, "")
-		return
-	}
-	writeJSON(w, 200, pageResponse{Items: items})
+	items, err := s.readJSON(ctx, spec.query+" ORDER BY "+spec.orderBy, args...)
+	return items, err
 }
 
-func (a *api) overview(w http.ResponseWriter, r *http.Request) {
-	id, err := identifier(r.URL.Query().Get("organizationId"), 32)
-	days := 7
-	if value := r.URL.Query().Get("days"); value == "30" {
-		days = 30
-	} else if value != "" && value != "7" {
-		err = invalidInput
-	}
-	if err != nil {
-		fail(w, err, "")
-		return
-	}
-	now := time.Now().UTC()
-	local := now.In(a.zone)
-	month := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, a.zone).UTC()
-	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, a.zone).AddDate(0, 0, 1-days).UTC()
+func (s *Store) Overview(ctx context.Context, id int64, days int, now time.Time) (map[string]any, error) {
+	local := now.In(s.zone)
+	month := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, s.zone).UTC()
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, s.zone).AddDate(0, 0, 1-days).UTC()
 	var name, wallet, spent string
 	var cap sql.NullString
-	err = a.db.QueryRowContext(r.Context(), `SELECT o.OrgName, CONVERT(varchar(32),o.WalletBalance),
+	err := s.db.QueryRowContext(ctx, `SELECT o.OrgName, CONVERT(varchar(32),o.WalletBalance),
 		CONVERT(varchar(32),o.MonthlyBudgetCap), CONVERT(varchar(48),COALESCE((SELECT SUM(h.ChargedCost)
 			FROM dbo.vw_UsageHistory h INNER JOIN dbo.APIKeys k ON k.KeyID=h.KeyID
 			INNER JOIN dbo.Projects p ON p.ProjectID=k.ProjectID
@@ -145,8 +114,7 @@ func (a *api) overview(w http.ResponseWriter, r *http.Request) {
 		FROM dbo.Organizations o WHERE o.OrgID=@org`, sql.Named("month", month), sql.Named("now", now),
 		sql.Named("org", id)).Scan(&name, &wallet, &cap, &spent)
 	if err != nil {
-		fail(w, err, "")
-		return
+		return nil, err
 	}
 	type dayPoint struct {
 		Day     string `json:"day"`
@@ -156,10 +124,10 @@ func (a *api) overview(w http.ResponseWriter, r *http.Request) {
 	series := make([]dayPoint, days)
 	indexByDay := make(map[string]int, days)
 	for i := range series {
-		day := start.In(a.zone).AddDate(0, 0, i).Format("2006-01-02")
+		day := start.In(s.zone).AddDate(0, 0, i).Format("2006-01-02")
 		indexByDay[day], series[i] = i, dayPoint{Day: day, Charged: "0.00"}
 	}
-	buckets, err := a.db.QueryContext(r.Context(), `SELECT CONVERT(char(10),CONVERT(date,h.RequestedAt
+	buckets, err := s.db.QueryContext(ctx, `SELECT CONVERT(char(10),CONVERT(date,h.RequestedAt
 		AT TIME ZONE 'UTC' AT TIME ZONE 'Iran Standard Time'),126), CONVERT(varchar(48),SUM(h.ChargedCost)), COUNT_BIG(*)
 		FROM dbo.vw_UsageHistory h INNER JOIN dbo.APIKeys k ON k.KeyID=h.KeyID
 		INNER JOIN dbo.Projects p ON p.ProjectID=k.ProjectID
@@ -167,16 +135,14 @@ func (a *api) overview(w http.ResponseWriter, r *http.Request) {
 		GROUP BY CONVERT(date,h.RequestedAt AT TIME ZONE 'UTC' AT TIME ZONE 'Iran Standard Time')`,
 		sql.Named("org", id), sql.Named("start", start), sql.Named("now", now))
 	if err != nil {
-		fail(w, err, "")
-		return
+		return nil, err
 	}
 	defer buckets.Close()
 	total, count := "0.00", int64(0)
 	for buckets.Next() {
 		var point dayPoint
 		if err := buckets.Scan(&point.Day, &point.Charged, &point.Count); err != nil {
-			fail(w, err, "")
-			return
+			return nil, err
 		}
 		if index, ok := indexByDay[point.Day]; ok {
 			series[index] = point
@@ -185,22 +151,20 @@ func (a *api) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := buckets.Err(); err != nil {
-		fail(w, err, "")
-		return
+		return nil, err
 	}
-	recent, err := a.readUsage(r.Context(), usageFilter{from: start, to: now, org: id}, 6)
+	recent, err := s.Usage(ctx, Filter{from: start, to: now, org: id}, 6)
 	if err != nil {
-		fail(w, err, "")
-		return
+		return nil, err
 	}
 	var capValue, remaining any
 	if cap.Valid {
 		capValue, remaining = cap.String, positiveDifference(cap.String, spent)
 	}
-	writeJSON(w, 200, map[string]any{
+	return map[string]any{
 		"organization": map[string]string{"id": strconv.FormatInt(id, 10), "name": name},
 		"currency":     "TOMAN", "asOf": now, "month": local.Format("2006-01"), "days": days, "walletBalance": wallet,
 		"monthlySpend": spent, "budgetCap": capValue, "remainingBudget": remaining,
 		"periodChargedCost": total, "requestCount": count, "spendTrend": series, "recentRequests": recent,
-	})
+	}, nil
 }

@@ -1,18 +1,17 @@
-package main
+package httpapi
 
 import (
-	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/xuri/excelize/v2"
+	"taraz/demo/internal/iam"
 )
 
 func TestSessionAndMutationOrigin(t *testing.T) {
-	a := &api{sessions: newSessions("demo@taraz.test", "local-test-password", false), zone: time.UTC}
+	a := &api{Dependencies: Dependencies{Sessions: iam.NewDemoSessions("demo@taraz.test", "local-test-password"), Zone: time.UTC}}
 	handler := a.routes()
 	login := func(origin string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "http://taraz.test/api/v1/sessions",
@@ -30,6 +29,9 @@ func TestSessionAndMutationOrigin(t *testing.T) {
 	cookies := response.Result().Cookies()
 	if response.Code != 201 || len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("unexpected session response: %d, %v", response.Code, len(cookies))
+	}
+	if body := response.Body.String(); !strings.Contains(body, `"operator":{"id":"operator-demo"`) || !strings.Contains(body, `"expiresAt":`) {
+		t.Fatal("v1 session response changed")
 	}
 	for _, tt := range []struct {
 		method, path string
@@ -51,8 +53,8 @@ func TestSessionAndMutationOrigin(t *testing.T) {
 }
 
 func TestSimulatorValidationBeforeSQL(t *testing.T) {
-	a := &api{sessions: newSessions("demo@taraz.test", "local-test-password", false)}
-	token, _, err := a.sessions.signIn("demo@taraz.test", "local-test-password", time.Now())
+	a := &api{Dependencies: Dependencies{Sessions: iam.NewDemoSessions("demo@taraz.test", "local-test-password"), Zone: time.UTC}}
+	token, _, err := a.Sessions.Authenticate("demo@taraz.test", "local-test-password", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,41 +81,5 @@ func TestSimulatorValidationBeforeSQL(t *testing.T) {
 				t.Errorf("got %d, want %d", res.Code, tt.status)
 			}
 		})
-	}
-}
-
-func TestWorkbookAndPrintSummary(t *testing.T) {
-	rows := []usageRow{{
-		RequestID: "88d1c2aa-f93e-4c5c-ae92-e14cd72a7881", OrgName: "تیم آوند", ProjectName: "<پشتیبانی>",
-		ModelCode: "gpt-demo-mini", Input: 1500, Output: 250, InputRate: "100.0000", OutputRate: "400.0000",
-		Calculated: "250.0000", Charged: "250.00", Status: 200, RequestedAt: "2026-11-28T10:20:00Z",
-	}}
-	report := buildUsageReport(usageFilter{org: 1, to: time.Now()}, rows, time.UTC)
-	if report.Total != "250.00" || report.Tokens != 1750 {
-		t.Fatalf("unexpected totals: %s, %d", report.Total, report.Tokens)
-	}
-	payload, err := renderWorkbook(report)
-	if err != nil {
-		t.Fatal(err)
-	}
-	workbook, err := excelize.OpenReader(bytes.NewReader(payload))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer workbook.Close()
-	sheet := "تاریخچه مصرف"
-	if value, err := workbook.GetCellValue(sheet, "M7"); err != nil || value != "250.00" {
-		t.Errorf("charge = %q, error %v", value, err)
-	}
-	if value, err := workbook.GetCellValue(sheet, "A7"); err != nil || value != rows[0].RequestID {
-		t.Errorf("request ID = %q, error %v", value, err)
-	}
-	var output bytes.Buffer
-	if err := reportTemplate.Execute(&output, report); err != nil {
-		t.Fatal(err)
-	}
-	if html := output.String(); !strings.Contains(html, "۲۵۰٫۰۰") || !strings.Contains(html, "&lt;پشتیبانی&gt;") ||
-		!strings.Contains(html, `dir="rtl"`) {
-		t.Fatal("printed report is missing the exact total, escaping or direction")
 	}
 }

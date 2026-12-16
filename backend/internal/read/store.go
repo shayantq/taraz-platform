@@ -1,38 +1,36 @@
-package main
+package read
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"regexp"
-	"strconv"
 	"strings"
+	"time"
+
+	"taraz/demo/internal/core/sqlserver"
 )
 
-var (
-	digits = regexp.MustCompile(`^[0-9]+$`)
-	uuid   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+type Store struct {
+	db       *sql.DB
+	zone     *time.Location
+	renderer *pdfRenderer
+}
+
+func New(db *sql.DB, zone *time.Location, browser string) *Store {
+	return &Store{db: db, zone: zone, renderer: &pdfRenderer{browser: browser, slot: make(chan struct{}, 1)}}
+}
+
+type Collection string
+
+const (
+	Organizations Collection = "organizations"
+	Projects      Collection = "projects"
+	APIKeys       Collection = "keys"
+	Models        Collection = "models"
+	Ledger        Collection = "ledger"
+	Alerts        Collection = "alerts"
+	Pricing       Collection = "pricing"
 )
-
-func identifier(value string, bits int) (int64, error) {
-	if !digits.MatchString(value) {
-		return 0, invalidInput
-	}
-	id, err := strconv.ParseInt(value, 10, bits)
-	if err != nil || id <= 0 {
-		return 0, invalidInput
-	}
-	return id, nil
-}
-
-func decimal(value string, scale, wholeDigits int) (string, error) {
-	whole, fraction, dot := strings.Cut(value, ".")
-	if len(whole) > wholeDigits || !digits.MatchString(whole) ||
-		(dot && (len(fraction) > scale || !digits.MatchString(fraction))) {
-		return "", invalidInput
-	}
-	return whole + "." + fraction + strings.Repeat("0", scale-len(fraction)), nil
-}
 
 type collection struct {
 	query   string
@@ -41,7 +39,7 @@ type collection struct {
 	orderBy string
 }
 
-var collections = map[string]collection{
+var collections = map[Collection]collection{
 	"organizations": {
 		query: `SELECT CONVERT(varchar(20), OrgID) AS id, OrgName AS name,
 			CONVERT(varchar(20), ParentOrgID) AS parentId, Email AS email, COALESCE(Phone, N'') AS phone,
@@ -98,54 +96,91 @@ var collections = map[string]collection{
 	},
 }
 
-// jsonSelect is called with server-owned SQL fragments. Filter values use named parameters.
-func jsonSelect(query string) string {
-	return "COALESCE((" + query + " FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')"
+func (s *Store) readJSON(ctx context.Context, query string, args ...any) (json.RawMessage, error) {
+	return sqlserver.ReadJSON(ctx, s.db, query, args...)
 }
 
-func (a *api) readJSON(ctx context.Context, query string, args ...any) (json.RawMessage, error) {
-	var result string
-	err := a.db.QueryRowContext(ctx, "SELECT "+jsonSelect(query), args...).Scan(&result)
-	return json.RawMessage(result), err
+func (s *Store) readCollection(ctx context.Context, name Collection, constraint string, args ...any) (json.RawMessage, error) {
+	statement, ok := collections[name]
+	if !ok {
+		return nil, sql.ErrNoRows
+	}
+	return s.readJSON(ctx, statement.query+constraint+" ORDER BY "+statement.orderBy, args...)
 }
 
-func (a *api) readCollection(ctx context.Context, name, constraint string, args ...any) (json.RawMessage, error) {
-	statement := collections[name]
-	return a.readJSON(ctx, statement.query+constraint+" ORDER BY "+statement.orderBy, args...)
+func (s *Store) List(ctx context.Context, name Collection) (json.RawMessage, error) {
+	return s.readCollection(ctx, name, "")
 }
 
-func (a *api) snapshotData(ctx context.Context) (map[string]json.RawMessage, error) {
-	names := []string{"organizations", "projects", "keys", "models", "ledger", "alerts", "pricing"}
+func (s *Store) Item(ctx context.Context, name Collection, id int64) (json.RawMessage, error) {
+	if _, ok := collections[name]; !ok {
+		return nil, sql.ErrNoRows
+	}
+	data, err := s.readCollection(ctx, name, " WHERE "+collections[name].id+" = @id", sql.Named("id", id))
+	if err != nil {
+		return nil, err
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return rows[0], nil
+}
+
+func (s *Store) Related(ctx context.Context, child Collection, id int64) (json.RawMessage, error) {
+	var parent Collection
+	switch child {
+	case Projects, Ledger:
+		parent = Organizations
+	case APIKeys:
+		parent = Projects
+	case Pricing:
+		parent = Models
+	default:
+		return nil, sql.ErrNoRows
+	}
+	if _, err := s.Item(ctx, parent, id); err != nil {
+		return nil, err
+	}
+	return s.readCollection(ctx, child, " WHERE "+collections[child].parent+" = @id", sql.Named("id", id))
+}
+
+func (s *Store) Snapshot(ctx context.Context) (map[string]json.RawMessage, error) {
+	names := []Collection{Organizations, Projects, APIKeys, Models, Ledger, Alerts, Pricing}
 	statements := make([]string, len(names))
 	results := make([]string, len(names))
 	targets := make([]any, len(names))
 	for i, name := range names {
 		entry := collections[name]
-		statements[i] = jsonSelect(entry.query + " ORDER BY " + entry.orderBy)
+		statements[i] = sqlserver.JSONExpression(entry.query + " ORDER BY " + entry.orderBy)
 		targets[i] = &results[i]
 	}
-	if err := a.db.QueryRowContext(ctx, "SELECT "+strings.Join(statements, ", ")).Scan(targets...); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT "+strings.Join(statements, ", ")).Scan(targets...); err != nil {
 		return nil, err
 	}
 	data := make(map[string]json.RawMessage, len(names))
 	for i, name := range names {
-		data[name] = json.RawMessage(results[i])
+		data[string(name)] = json.RawMessage(results[i])
 	}
 	return data, nil
 }
 
-type pageResponse struct {
-	Items      any     `json:"items"`
-	NextCursor *string `json:"nextCursor"`
-}
-
-func affected(result sql.Result, err error) error {
-	if err != nil {
-		return err
+func (s *Store) Archive(ctx context.Context) (int, error) {
+	const batch = 500
+	total := 0
+	for {
+		var moved int
+		err := s.db.QueryRowContext(ctx, "EXEC dbo.sp_ArchiveOldUsageLogs @BatchSize=@batch",
+			sql.Named("batch", batch)).Scan(new(any), new(any), new(any), &moved)
+		if err != nil {
+			return 0, err
+		}
+		total += moved
+		if moved < batch {
+			return total, nil
+		}
 	}
-	count, err := result.RowsAffected()
-	if err == nil && count == 0 {
-		return sql.ErrNoRows
-	}
-	return err
 }

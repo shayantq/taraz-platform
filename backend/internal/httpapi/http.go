@@ -1,4 +1,4 @@
-package main
+package httpapi
 
 import (
 	"context"
@@ -15,6 +15,11 @@ import (
 	"time"
 
 	mssql "github.com/microsoft/go-mssqldb"
+
+	"taraz/demo/internal/core"
+	"taraz/demo/internal/iam"
+	"taraz/demo/internal/org"
+	"taraz/demo/internal/read"
 )
 
 type problem struct {
@@ -68,6 +73,24 @@ func asProblem(err error) problem {
 	if errors.As(err, &p) {
 		return p
 	}
+	switch {
+	case errors.Is(err, core.ErrInvalidInput):
+		return invalidInput
+	case errors.Is(err, iam.ErrCredentials):
+		return failure(401, "AUTH_INVALID", "ایمیل یا رمز عبور دمو درست نیست.")
+	case errors.Is(err, iam.ErrThrottled):
+		return failure(429, "AUTH_THROTTLED", "تعداد تلاش‌های ورود زیاد است. یک دقیقه بعد دوباره امتحان کنید.")
+	case errors.Is(err, org.ErrDuplicateProject):
+		return failure(409, "DUPLICATE_PROJECT_NAME", "این نام برای پروژه‌ای در همین سازمان ثبت شده است.")
+	case errors.Is(err, read.ErrEmptyExport):
+		return failure(422, "EMPTY_EXPORT", "در این محدوده درخواستی برای خروجی وجود ندارد.")
+	case errors.Is(err, read.ErrPDFBusy):
+		return problem{Status: 503, Code: "PDF_BUSY", Message: "یک گزارش PDF در حال ساخت است. چند لحظه بعد دوباره امتحان کنید.", Retryable: true}
+	}
+	var limit read.ExportLimitError
+	if errors.As(err, &limit) {
+		return failure(422, "EXPORT_TOO_LARGE", "برای خروجی دقیق، بازه یا پروژه را محدودتر کنید. حداکثر این قالب "+limit.FormattedLimit()+" ردیف است.")
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound
 	}
@@ -117,12 +140,9 @@ func decode(w http.ResponseWriter, r *http.Request, payload any) error {
 	return nil
 }
 
-type api struct {
-	db       *sql.DB
-	zone     *time.Location
-	sessions *sessions
-	renderer *pdfRenderer
-}
+type api struct{ Dependencies }
+
+func New(deps Dependencies) http.Handler { return (&api{Dependencies: deps}).routes() }
 
 func (a *api) routes() http.Handler {
 	mux := http.NewServeMux()
@@ -131,22 +151,22 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/sessions/current", a.currentSession)
 	mux.HandleFunc("DELETE /api/v1/sessions/current", a.signOut)
 	mux.HandleFunc("GET /api/v1/dashboard/snapshot", a.authenticated(a.snapshot))
-	mux.HandleFunc("GET /api/v1/organizations", a.authenticated(a.list("organizations")))
-	mux.HandleFunc("GET /api/v1/organizations/{orgId}", a.authenticated(a.item("organizations", "orgId")))
+	mux.HandleFunc("GET /api/v1/organizations", a.authenticated(a.list(read.Organizations)))
+	mux.HandleFunc("GET /api/v1/organizations/{orgId}", a.authenticated(a.item(read.Organizations, "orgId")))
 	mux.HandleFunc("POST /api/v1/organizations", a.authenticated(a.saveOrganization))
 	mux.HandleFunc("PATCH /api/v1/organizations/{orgId}", a.authenticated(a.saveOrganization))
 	mux.HandleFunc("POST /api/v1/organizations/{orgId}/top-ups", a.authenticated(a.topUp))
-	mux.HandleFunc("GET /api/v1/organizations/{orgId}/ledger", a.authenticated(a.related("ledger", "orgId", "organizations")))
-	mux.HandleFunc("GET /api/v1/organizations/{orgId}/projects", a.authenticated(a.related("projects", "orgId", "organizations")))
+	mux.HandleFunc("GET /api/v1/organizations/{orgId}/ledger", a.authenticated(a.related(read.Ledger, "orgId")))
+	mux.HandleFunc("GET /api/v1/organizations/{orgId}/projects", a.authenticated(a.related(read.Projects, "orgId")))
 	mux.HandleFunc("POST /api/v1/organizations/{orgId}/projects", a.authenticated(a.saveProject))
-	mux.HandleFunc("GET /api/v1/projects/{projectId}", a.authenticated(a.item("projects", "projectId")))
+	mux.HandleFunc("GET /api/v1/projects/{projectId}", a.authenticated(a.item(read.Projects, "projectId")))
 	mux.HandleFunc("PATCH /api/v1/projects/{projectId}", a.authenticated(a.saveProject))
-	mux.HandleFunc("GET /api/v1/projects/{projectId}/keys", a.authenticated(a.related("keys", "projectId", "projects")))
+	mux.HandleFunc("GET /api/v1/projects/{projectId}/keys", a.authenticated(a.related(read.APIKeys, "projectId")))
 	mux.HandleFunc("POST /api/v1/projects/{projectId}/keys", a.authenticated(a.issueKey))
 	mux.HandleFunc("POST /api/v1/keys/{keyId}/rotate", a.authenticated(a.rotateKey))
 	mux.HandleFunc("POST /api/v1/keys/{keyId}/revoke", a.authenticated(a.revokeKey))
-	mux.HandleFunc("GET /api/v1/models", a.authenticated(a.list("models")))
-	mux.HandleFunc("GET /api/v1/models/{modelId}/pricing-history", a.authenticated(a.related("pricing", "modelId", "models")))
+	mux.HandleFunc("GET /api/v1/models", a.authenticated(a.list(read.Models)))
+	mux.HandleFunc("GET /api/v1/models/{modelId}/pricing-history", a.authenticated(a.related(read.Pricing, "modelId")))
 	mux.HandleFunc("PATCH /api/v1/models/{modelId}/pricing", a.authenticated(a.updateModel))
 	mux.HandleFunc("POST /api/v1/simulator/requests", a.authenticated(a.simulate))
 	mux.HandleFunc("GET /api/v1/reports/usage-logs", a.authenticated(a.usage))
@@ -204,7 +224,7 @@ func (a *api) validOrigin(r *http.Request) bool {
 	}
 	parsed, err := url.Parse(origin)
 	scheme := "http"
-	if a.sessions.secure {
+	if a.SecureCookies {
 		scheme = "https"
 	}
 	return err == nil && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" &&
@@ -213,7 +233,7 @@ func (a *api) validOrigin(r *http.Request) bool {
 
 func (a *api) authenticated(fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := a.sessions.current(r); !ok {
+		if _, ok := a.sessionFromRequest(r); !ok {
 			fail(w, unauthorized, "")
 			return
 		}
@@ -224,9 +244,7 @@ func (a *api) authenticated(fn http.HandlerFunc) http.HandlerFunc {
 func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	var ready int
-	err := a.db.QueryRowContext(ctx, "SELECT CASE WHEN OBJECT_ID(N'dbo.sp_SaveTarazOrganization', N'P') IS NOT NULL THEN 1 ELSE 0 END").Scan(&ready)
-	if err != nil || ready != 1 {
+	if err := a.Ready(ctx); err != nil {
 		fail(w, unavailable, "")
 		return
 	}
@@ -243,18 +261,18 @@ func (a *api) signIn(w http.ResponseWriter, r *http.Request) {
 		fail(w, invalidInput, "")
 		return
 	}
-	token, session, err := a.sessions.signIn(input.Email, input.Password, time.Now().UTC())
+	token, session, err := a.Sessions.Authenticate(input.Email, input.Password, time.Now().UTC())
 	if err != nil {
 		fail(w, err, "")
 		return
 	}
-	a.sessions.clear(r)
-	a.sessions.setCookie(w, token, int(sessionTTL.Seconds()))
+	a.clearSession(r)
+	a.setSessionCookie(w, token, int(iam.SessionTTL.Seconds()))
 	writeJSON(w, 201, session)
 }
 
 func (a *api) currentSession(w http.ResponseWriter, r *http.Request) {
-	session, ok := a.sessions.current(r)
+	session, ok := a.sessionFromRequest(r)
 	if !ok {
 		fail(w, unauthorized, "")
 		return
@@ -263,7 +281,30 @@ func (a *api) currentSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) signOut(w http.ResponseWriter, r *http.Request) {
-	a.sessions.clear(r)
-	a.sessions.setCookie(w, "", -1)
+	a.clearSession(r)
+	a.setSessionCookie(w, "", -1)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+const sessionCookie = "taraz_session"
+
+func (a *api) sessionFromRequest(r *http.Request) (iam.Session, bool) {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return iam.Session{}, false
+	}
+	return a.Sessions.Lookup(cookie.Value, time.Now())
+}
+
+func (a *api) clearSession(r *http.Request) {
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		a.Sessions.Revoke(cookie.Value)
+	}
+}
+
+func (a *api) setSessionCookie(w http.ResponseWriter, token string, age int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/api/", MaxAge: age,
+		HttpOnly: true, Secure: a.SecureCookies, SameSite: http.SameSiteStrictMode,
+	})
 }

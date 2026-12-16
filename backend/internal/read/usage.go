@@ -1,17 +1,19 @@
-package main
+package read
 
 import (
 	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"taraz/demo/internal/core"
 )
 
-type usageRow struct {
+type UsageRow struct {
 	ID          string `json:"id"`
 	RequestID   string `json:"requestId"`
 	KeyID       string `json:"keyId"`
@@ -48,7 +50,7 @@ const usageSelect = `SELECT TOP (@take) CONVERT(varchar(20), h.UsageLogID) AS id
 	INNER JOIN dbo.Organizations AS o ON o.OrgID=p.OrgID
 	INNER JOIN dbo.AIModels AS m ON m.ModelID=h.ModelID`
 
-type usageFilter struct {
+type Filter struct {
 	from, to     time.Time
 	org, project int64
 	status       int
@@ -60,21 +62,20 @@ type usageFilter struct {
 	cursorID     int64
 }
 
-func (a *api) readFilter(r *http.Request) (usageFilter, error) {
-	q := r.URL.Query()
-	filter := usageFilter{
-		to: time.Now().UTC(), period: q.Get("period"), source: q.Get("source"),
+func ParseFilter(q url.Values, now time.Time, zone *time.Location) (Filter, error) {
+	filter := Filter{
+		to: now.UTC(), period: q.Get("period"), source: q.Get("source"),
 		query: strings.TrimSpace(q.Get("q")), request: strings.ToLower(q.Get("request")),
 	}
 	var err error
 	if value := q.Get("org"); value != "" {
-		filter.org, err = identifier(value, 32)
+		filter.org, err = core.Identifier(value, 32)
 		if err != nil {
 			return filter, err
 		}
 	}
 	if value := q.Get("project"); value != "" {
-		filter.project, err = identifier(value, 32)
+		filter.project, err = core.Identifier(value, 32)
 		if err != nil {
 			return filter, err
 		}
@@ -82,62 +83,62 @@ func (a *api) readFilter(r *http.Request) (usageFilter, error) {
 	if value := q.Get("status"); value != "" {
 		filter.status, err = strconv.Atoi(value)
 		if err != nil || filter.status < 100 || filter.status > 599 {
-			return filter, invalidInput
+			return filter, core.ErrInvalidInput
 		}
 	}
-	if !within(filter.query, 160) || (filter.request != "" && !uuid.MatchString(filter.request)) ||
+	if !core.Within(filter.query, 160) || (filter.request != "" && !core.ValidUUID(filter.request)) ||
 		(filter.source != "" && filter.source != "active" && filter.source != "archive") {
-		return filter, invalidInput
+		return filter, core.ErrInvalidInput
 	}
-	local := filter.to.In(a.zone)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, a.zone)
+	local := filter.to.In(zone)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
 	switch filter.period {
 	case "", "all":
 	case "month":
-		filter.from = time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, a.zone).UTC()
+		filter.from = time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, zone).UTC()
 	case "week":
 		filter.from = today.AddDate(0, 0, -6).UTC()
 	case "30-days":
 		filter.from = today.AddDate(0, 0, -29).UTC()
 	default:
-		return filter, invalidInput
+		return filter, core.ErrInvalidInput
 	}
 	if value := q.Get("from"); value != "" {
 		filter.from, err = time.Parse(time.RFC3339Nano, value)
 		if err != nil || filter.from.Year() < 1 || filter.from.Year() > 9999 {
-			return filter, invalidInput
+			return filter, core.ErrInvalidInput
 		}
 		filter.from = filter.from.UTC()
 	}
 	if value := q.Get("to"); value != "" {
 		filter.to, err = time.Parse(time.RFC3339Nano, value)
 		if err != nil || filter.to.Year() < 1 || filter.to.Year() > 9999 {
-			return filter, invalidInput
+			return filter, core.ErrInvalidInput
 		}
 		filter.to = filter.to.UTC()
 	}
 	if !filter.from.Before(filter.to) {
-		return filter, invalidInput
+		return filter, core.ErrInvalidInput
 	}
 	if cursor := q.Get("cursor"); cursor != "" {
 		decoded, decodeErr := base64.RawURLEncoding.DecodeString(cursor)
 		date, id, found := strings.Cut(string(decoded), "|")
 		if decodeErr != nil || !found || len(cursor) > 100 {
-			return filter, invalidInput
+			return filter, core.ErrInvalidInput
 		}
 		filter.cursorAt, err = time.Parse(time.RFC3339Nano, date)
 		if err != nil {
-			return filter, invalidInput
+			return filter, core.ErrInvalidInput
 		}
-		filter.cursorID, err = identifier(id, 64)
+		filter.cursorID, err = core.Identifier(id, 64)
 		if err != nil {
-			return filter, invalidInput
+			return filter, core.ErrInvalidInput
 		}
 	}
 	return filter, nil
 }
 
-func (a *api) readUsage(ctx context.Context, filter usageFilter, take int) ([]usageRow, error) {
+func (s *Store) Usage(ctx context.Context, filter Filter, take int) ([]UsageRow, error) {
 	conditions := []string{"h.RequestedAt < CONVERT(datetime2(3), @to)"}
 	args := []any{sql.Named("to", filter.to), sql.Named("take", take)}
 	add := func(condition, name string, value any) {
@@ -171,82 +172,48 @@ func (a *api) readUsage(ctx context.Context, filter usageFilter, take int) ([]us
 			(h.RequestedAt = CONVERT(datetime2(3), @cursorTime) AND h.UsageLogID < @cursorID))`, "cursorTime", filter.cursorAt.UTC())
 		args = append(args, sql.Named("cursorID", filter.cursorID))
 	}
-	return a.loadUsage(ctx, " WHERE "+strings.Join(conditions, " AND ")+" ORDER BY h.RequestedAt DESC, h.UsageLogID DESC", args...)
+	return s.loadUsage(ctx, " WHERE "+strings.Join(conditions, " AND ")+" ORDER BY h.RequestedAt DESC, h.UsageLogID DESC", args...)
 }
 
-func (a *api) loadUsage(ctx context.Context, constraint string, args ...any) ([]usageRow, error) {
-	data, err := a.readJSON(ctx, usageSelect+constraint, args...)
+func (s *Store) loadUsage(ctx context.Context, constraint string, args ...any) ([]UsageRow, error) {
+	data, err := s.readJSON(ctx, usageSelect+constraint, args...)
 	if err != nil {
 		return nil, err
 	}
-	var rows []usageRow
+	var rows []UsageRow
 	err = json.Unmarshal(data, &rows)
 	return rows, err
 }
 
-func (a *api) usage(w http.ResponseWriter, r *http.Request) {
-	filter, err := a.readFilter(r)
-	if err != nil {
-		fail(w, err, "")
-		return
-	}
-	limit := 200
-	if value := r.URL.Query().Get("limit"); value != "" {
-		limit, err = strconv.Atoi(value)
-		if err != nil || limit < 1 || limit > 500 {
-			fail(w, invalidInput, "")
-			return
-		}
-	}
-	rows, err := a.readUsage(r.Context(), filter, limit+1)
-	if err != nil {
-		fail(w, err, "")
-		return
-	}
-	var next *string
-	if len(rows) > limit {
-		rows = rows[:limit]
-		last := rows[limit-1]
-		cursor := base64.RawURLEncoding.EncodeToString([]byte(last.RequestedAt + "|" + last.ID))
-		next = &cursor
-	}
-	writeJSON(w, 200, pageResponse{Items: rows, NextCursor: next})
-}
-
-func reportStart(filter usageFilter) time.Time {
+func reportStart(filter Filter) time.Time {
 	if filter.from.IsZero() {
 		return time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	}
 	return filter.from
 }
 
-func (a *api) projectUsage(w http.ResponseWriter, r *http.Request) {
-	project, err := identifier(r.PathValue("projectId"), 32)
+func (s *Store) UsageByID(ctx context.Context, id int64) (UsageRow, error) {
+	rows, err := s.loadUsage(ctx, " WHERE h.UsageLogID=@id", sql.Named("take", 1), sql.Named("id", id))
 	if err != nil {
-		fail(w, err, "")
-		return
+		return UsageRow{}, err
 	}
-	filter, err := a.readFilter(r)
-	if err != nil {
-		fail(w, err, "")
-		return
+	if len(rows) != 1 {
+		return UsageRow{}, sql.ErrNoRows
 	}
+	return rows[0], nil
+}
+
+func (s *Store) ProjectUsage(ctx context.Context, project int64, filter Filter) (json.RawMessage, error) {
 	var found int
-	if err := a.db.QueryRowContext(r.Context(), "SELECT ProjectID FROM dbo.Projects WHERE ProjectID=@project",
+	if err := s.db.QueryRowContext(ctx, "SELECT ProjectID FROM dbo.Projects WHERE ProjectID=@project",
 		sql.Named("project", project)).Scan(&found); err != nil {
-		fail(w, err, "")
-		return
+		return nil, err
 	}
-	items, err := a.readJSON(r.Context(), `SELECT CONVERT(varchar(20), ModelID) AS modelId, ModelCode AS modelCode,
+	return s.readJSON(ctx, `SELECT CONVERT(varchar(20), ModelID) AS modelId, ModelCode AS modelCode,
 		RequestCount AS requestCount, TotalPromptTokens AS promptTokens, TotalCompletionTokens AS completionTokens,
 		CONVERT(varchar(48), TotalCalculatedCost) AS calculatedCost, CONVERT(varchar(48), TotalChargedCost) AS chargedCost,
 		AvgLatencyMs AS averageLatencyMs, FailedRequests AS failedRequests
 		FROM dbo.fn_GetProjectUsageReport(@project, CONVERT(datetime2(3), @from), CONVERT(datetime2(3), @to))
 		ORDER BY TotalChargedCost DESC, ModelID`, sql.Named("project", project),
 		sql.Named("from", reportStart(filter)), sql.Named("to", filter.to))
-	if err != nil {
-		fail(w, err, "")
-		return
-	}
-	writeJSON(w, 200, pageResponse{Items: items})
 }

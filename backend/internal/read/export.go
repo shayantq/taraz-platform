@@ -1,14 +1,14 @@
-package main
+package read
 
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	_ "embed"
 	"errors"
 	"fmt"
 	"html/template"
 	"math/big"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/xuri/excelize/v2"
+
+	"taraz/demo/internal/core"
 )
 
 const (
@@ -33,7 +35,7 @@ type usageReport struct {
 	Period       string
 	Filters      string
 	GeneratedAt  string
-	Rows         []usageRow
+	Rows         []UsageRow
 	Total        string
 	Requests     int
 	Failed       int
@@ -119,7 +121,7 @@ func rowTimestamp(value string, zone *time.Location) string {
 	return localTimestamp(t, zone)
 }
 
-func buildUsageReport(filter usageFilter, rows []usageRow, zone *time.Location) usageReport {
+func buildUsageReport(filter Filter, rows []UsageRow, zone *time.Location) usageReport {
 	report := usageReport{Organization: "همهٔ سازمان‌ها", Project: "همهٔ پروژه‌ها", Rows: rows,
 		GeneratedAt: localTimestamp(time.Now(), zone), Requests: len(rows), Zone: zone}
 	if filter.org != 0 {
@@ -161,51 +163,58 @@ func buildUsageReport(filter usageFilter, rows []usageRow, zone *time.Location) 
 	return report
 }
 
-func (a *api) exportUsage(w http.ResponseWriter, r *http.Request) {
-	format := r.PathValue("format")
+var (
+	ErrEmptyExport = errors.New("empty export")
+	ErrPDFBusy     = errors.New("PDF busy")
+)
+
+type ExportLimitError struct{ Limit int }
+
+func (e ExportLimitError) Error() string { return "export row limit exceeded" }
+
+func (e ExportLimitError) FormattedLimit() string { return groupNumber(e.Limit) }
+
+type ExportFile struct {
+	Name, ContentType string
+	Content           []byte
+}
+
+func SupportsExport(format string) bool { return format == "xlsx" || format == "pdf" }
+
+func (s *Store) Export(ctx context.Context, format string, filter Filter) (ExportFile, error) {
 	limit, contentType := maxXLSXRows, xlsxContentType
 	switch format {
 	case "xlsx":
 	case "pdf":
 		limit, contentType = maxPDFRows, pdfContentType
 	default:
-		fail(w, notFound, "")
-		return
+		return ExportFile{}, sql.ErrNoRows
 	}
-	filter, err := a.readFilter(r)
-	if err != nil || filter.cursorID != 0 {
-		fail(w, invalidInput, "")
-		return
+	if filter.cursorID != 0 {
+		return ExportFile{}, core.ErrInvalidInput
 	}
-	rows, err := a.readUsage(r.Context(), filter, limit+1)
+	rows, err := s.Usage(ctx, filter, limit+1)
 	if err != nil {
-		fail(w, err, "")
-		return
+		return ExportFile{}, err
 	}
 	if len(rows) == 0 {
-		fail(w, failure(422, "EMPTY_EXPORT", "در این محدوده درخواستی برای خروجی وجود ندارد."), "")
-		return
+		return ExportFile{}, ErrEmptyExport
 	}
 	if len(rows) > limit {
-		fail(w, failure(422, "EXPORT_TOO_LARGE", "برای خروجی دقیق، بازه یا پروژه را محدودتر کنید. حداکثر این قالب "+groupNumber(limit)+" ردیف است."), "")
-		return
+		return ExportFile{}, ExportLimitError{Limit: limit}
 	}
-	report := buildUsageReport(filter, rows, a.zone)
+	report := buildUsageReport(filter, rows, s.zone)
 	var data []byte
 	if format == "xlsx" {
 		data, err = renderWorkbook(report)
 	} else {
-		data, err = a.renderer.render(r.Context(), report)
+		data, err = s.renderer.render(ctx, report)
 	}
 	if err != nil {
-		fail(w, err, "")
-		return
+		return ExportFile{}, err
 	}
-	filename := "taraz-usage-" + time.Now().In(a.zone).Format("2006-01-02") + "." + format
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
+	filename := "taraz-usage-" + time.Now().In(s.zone).Format("2006-01-02") + "." + format
+	return ExportFile{Name: filename, ContentType: contentType, Content: data}, nil
 }
 
 var workbookHeaders = []string{
@@ -356,7 +365,7 @@ func (p *pdfRenderer) render(ctx context.Context, report usageReport) ([]byte, e
 	case p.slot <- struct{}{}:
 		defer func() { <-p.slot }()
 	default:
-		return nil, problem{Status: 503, Code: "PDF_BUSY", Message: "یک گزارش PDF در حال ساخت است. چند لحظه بعد دوباره امتحان کنید.", Retryable: true}
+		return nil, ErrPDFBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()

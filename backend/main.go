@@ -16,6 +16,15 @@ import (
 
 	_ "github.com/microsoft/go-mssqldb"
 	_ "time/tzdata"
+
+	"taraz/demo/internal/core/sqlserver"
+	"taraz/demo/internal/funds"
+	"taraz/demo/internal/httpapi"
+	"taraz/demo/internal/iam"
+	"taraz/demo/internal/notify"
+	"taraz/demo/internal/org"
+	"taraz/demo/internal/price"
+	"taraz/demo/internal/read"
 )
 
 func env(key, fallback string) string {
@@ -73,13 +82,20 @@ func run() error {
 		}
 		password = strings.TrimSpace(string(secret))
 	}
-	service := &api{
-		db: db, zone: tehran,
-		sessions: newSessions(env("DEMO_OPERATOR_EMAIL", "demo@taraz.test"), password, os.Getenv("TARAZ_HTTPS") == "true"),
-		renderer: &pdfRenderer{browser: env("CHROMIUM_BINARY", "/usr/bin/chromium-headless-shell"), slot: make(chan struct{}, 1)},
-	}
+	handler := httpapi.New(httpapi.Dependencies{
+		Organizations: org.New(db),
+		Sessions:      iam.NewDemoSessions(env("DEMO_OPERATOR_EMAIL", "demo@taraz.test"), password),
+		Keys:          iam.NewKeys(db),
+		Funds:         funds.New(db),
+		Read:          read.New(db, tehran, env("CHROMIUM_BINARY", "/usr/bin/chromium-headless-shell")),
+		UpdateModel:   price.New(db).UpdateModel,
+		MarkAlertRead: notify.New(db).MarkRead,
+		Ready:         func(ctx context.Context) error { return sqlserver.Ready(ctx, db) },
+		Zone:          tehran,
+		SecureCookies: os.Getenv("TARAZ_HTTPS") == "true",
+	})
 	server := &http.Server{
-		Addr: ":8080", Handler: service.routes(), ReadHeaderTimeout: 5 * time.Second,
+		Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 75 * time.Second, IdleTimeout: 75 * time.Second,
 		MaxHeaderBytes: 16 << 10,
 	}
