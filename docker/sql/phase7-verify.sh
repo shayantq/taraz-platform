@@ -8,7 +8,7 @@ if [[ ! "$project" =~ ^taraz-phase7-[a-f0-9]{12}$ ]]; then
 fi
 
 export SQLCMDPASSWORD="$(cat /run/secrets/db_admin_password)"
-sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -S tcp:db,1433 -U sa -C -b -l 15 -f 65001 -d TarazDemo)
+sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -S tcp:db,1433 -U sa -C -I -b -l 15 -f 65001 -d TarazDemo)
 
 run_sql() {
     local file
@@ -34,8 +34,8 @@ case "${1:-}" in
         run_sql "${files[@]}"
         exit
         ;;
-    versions|regression|index|load|reconcile|trace) ;;
-    *) echo 'Use install, versions, regression, index, load, reconcile or trace.' >&2; exit 1 ;;
+    versions|regression|financial|infrastructure|index|load|reconcile|trace) ;;
+    *) echo 'Use install, versions, regression, financial, infrastructure, index, load, reconcile or trace.' >&2; exit 1 ;;
 esac
 
 "${sqlcmd[@]}" -Q "IF OBJECT_ID(N'phase7_test.Installation', N'U') IS NULL
@@ -71,7 +71,23 @@ case "$1" in
             phase-7/03-trace-request.sql phase-7/04-check-usage-functions.sql
         )
         run_sql "${files[@]}"
+        run_sql nextgen/tests/01-check-module-contracts.sql nextgen/tests/02-check-platform-grants.sql
         ;;
+    financial)
+        run_sql nextgen/tests/03-financial-fixture.sql
+        workers=()
+        for ((i=0; i<6; i++)); do
+            run_sql nextgen/tests/04-financial-worker.sql &
+            workers+=("$!")
+        done
+        failed=0
+        for worker in "${workers[@]}"; do
+            wait "$worker" || failed=1
+        done
+        if ((failed)); then exit 1; fi
+        run_sql nextgen/tests/05-check-financial.sql
+        ;;
+    infrastructure) run_sql nextgen/tests/06-infrastructure-smoke.sql ;;
     index)
         sql_width=65535
         sqlcmd+=(-y 0)

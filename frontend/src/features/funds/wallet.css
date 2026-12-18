@@ -1,0 +1,33 @@
+.wallet-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-panel);
+}
+.wallet-summary, .wallet-topup { padding: 1.25rem 1.4rem; min-width: 0; }
+.wallet-overview .panel-head { padding: 0 0 .75rem; }
+.wallet-topup { border-inline-start: 1px solid var(--line); }
+.wallet-balance { line-height: 1.4; font-size: clamp(1.8rem, 3vw, 2.65rem); font-variant-numeric: tabular-nums; font-weight: 760; overflow-wrap: anywhere; }
+.wallet-balance .amount { white-space: normal; }
+.wallet-balance .amount small { font-size: .95rem; }
+.wallet-state { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: .77rem; color: var(--muted); margin-top: .4rem; }
+.wallet-month { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 1.05rem; margin-top: 1.15rem; }
+.wallet-month > div { display: grid; gap: .35rem; min-width: 0; }
+.wallet-month > div + div { border-inline-start: 1px solid var(--line); padding-inline-start: 1rem; }
+.wallet-month dt { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .8rem; }
+.wallet-month dt svg { flex: none; }
+.wallet-month dd { font-size: 1.15rem; line-height: 1.5; font-weight: 700; overflow-wrap: anywhere; }
+.wallet-month dd .amount { white-space: normal; }
+.credit-amount { color: var(--success-text); }
+.wallet-form { grid-template-columns: minmax(0, 1fr); }
+.wallet-form .button { justify-self: start; }
+@media (max-width: 767px) {
+  .wallet-overview { grid-template-columns: minmax(0, 1fr); }
+  .wallet-summary, .wallet-topup { padding: 1rem 1.1rem; }
+  .wallet-topup { border-inline-start: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 425px) {
+  .wallet-month dd { font-size: 1.05rem; }
+  .wallet-month dt { font-size: .75rem; }
+}

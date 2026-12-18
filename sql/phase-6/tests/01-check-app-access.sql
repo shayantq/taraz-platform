@@ -6,7 +6,8 @@ IF USER_ID(N'taraz_app') IS NULL
 
 EXECUTE AS USER = 'taraz_app';
 BEGIN TRY
-    IF COALESCE(HAS_PERMS_BY_NAME(N'dbo.sp_ProcessAPIRequest', N'OBJECT', N'EXECUTE'), 0) <> 1
+    IF COALESCE(HAS_PERMS_BY_NAME(N'funds.ApplyDemoUsage', N'OBJECT', N'EXECUTE'), 0) <> 1
+        AND COALESCE(HAS_PERMS_BY_NAME(N'dbo.sp_ProcessAPIRequest', N'OBJECT', N'EXECUTE'), 0) <> 1
         THROW 52111, 'The application cannot execute the request procedure.', 1;
     IF COALESCE(HAS_PERMS_BY_NAME(N'dbo.Organizations', N'OBJECT', N'UPDATE', N'WalletBalance', N'COLUMN'), 0) <> 0
         THROW 52112, 'The application can directly update the wallet.', 1;

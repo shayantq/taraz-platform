@@ -9,6 +9,18 @@ export interface SignInInput {
 export interface OperatorSession {
   operator: { id: string; name: string; email: string }
   expiresAt: string
+  platformOperator?: boolean
+  scope?: { tenantId: string; orgId: string; role: MemberRole; permissions: string[] } | null
+}
+
+export type MemberRole = 'admin' | 'developer' | 'finance' | 'viewer'
+
+export interface OrganizationMembership {
+  tenantId: string
+  orgId: string
+  tenantName: string
+  organizationName: string
+  role: MemberRole
 }
 
 export interface OrganizationOption {
