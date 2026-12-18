@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle } from 'lucide-react'
 import { DirectionProvider } from '@radix-ui/react-direction'
-import { lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import type { SignInInput } from '@/api/contract'
-import { operatorApi as api } from '@/api/http'
+import { operatorApi as api, platformApi } from '@/api/http'
+import { sessionIdentity } from '@/api/permissions'
 import { LoginPage } from '@/features/iam/login'
 import { Button } from '@/shared/ui/button'
 
@@ -23,7 +24,18 @@ function ScreenLoading() {
 function AppRoutes({ appearance }: { appearance: ReactNode }) {
   const query = useQueryClient()
   const location = useLocation()
-  const { data: session, isPending, isError, refetch } = useQuery({ queryKey: sessionQuery, queryFn: api.getSession })
+  const { data: session, isPending, isError, refetch } = useQuery({ queryKey: sessionQuery, queryFn: api.getSession, refetchInterval: 30000 })
+  const identity = session ? sessionIdentity(session) : null
+  const previous = useRef<string | null>(null)
+
+  useEffect(() => {
+    const old = previous.current
+    previous.current = identity
+    if (old && old !== identity) {
+      const key = [...panelQueryKey, old]
+      void query.cancelQueries({ queryKey: key }).then(() => query.removeQueries({ queryKey: key }))
+    }
+  }, [identity, query])
 
   useEffect(() => {
     if (!session) return
@@ -34,13 +46,24 @@ function AppRoutes({ appearance }: { appearance: ReactNode }) {
 
   async function signIn(input: SignInInput) {
     const next = await api.signIn(input)
+    await query.cancelQueries({ queryKey: panelQueryKey })
+    query.removeQueries({ queryKey: panelQueryKey })
     query.setQueryData(sessionQuery, next)
   }
 
   async function signOut() {
     await api.signOut()
+    await query.cancelQueries({ queryKey: panelQueryKey })
     query.setQueryData(sessionQuery, null)
     query.removeQueries({ queryKey: panelQueryKey })
+  }
+
+  async function switchScope(orgId: string) {
+    await query.cancelQueries({ queryKey: panelQueryKey })
+    await query.cancelQueries({ queryKey: sessionQuery })
+    const next = await platformApi.switchScope(orgId)
+    query.removeQueries({ queryKey: panelQueryKey })
+    query.setQueryData(sessionQuery, next)
   }
 
   if (isPending) return <ScreenLoading />
@@ -54,7 +77,7 @@ function AppRoutes({ appearance }: { appearance: ReactNode }) {
     <Routes>
       <Route path="/login" element={session ? <Navigate to={dashboardPath} replace /> : <LoginPage onSignIn={signIn} appearance={appearance} />} />
       <Route path="/dashboard/*" element={session ? (
-        <Suspense fallback={<ScreenLoading />}><Panel session={session} onSignOut={signOut} appearance={appearance} /></Suspense>
+        <Suspense fallback={<ScreenLoading />}><Panel key={identity ?? undefined} session={session} onSignOut={signOut} onSwitchScope={switchScope} appearance={appearance} /></Suspense>
       ) : <Navigate to="/login" replace state={{ next: location.pathname + location.search + location.hash }} />} />
       <Route path="*" element={<Navigate to={session ? '/dashboard' : '/login'} replace />} />
     </Routes>

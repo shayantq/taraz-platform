@@ -1,8 +1,8 @@
-import type { OperatorSession, SignInInput } from './contract'
+import type { MemberRole, OperatorSession, OrganizationMembership, SignInInput } from './contract'
 import { sampleSecret } from './demo-fixtures'
 import type {
   AlertKind, BillingApi, CreditEntry, DemoSnapshot, Model, Organization, PriceChange,
-  Project, QuotaAlert, RequestErrorCode, SimulationResult, UsageLog,
+  Project, QuotaAlert, RequestErrorCode, SimulationResult, UsageLog, KeyScope,
 } from './types'
 import { fixedUnits } from '@/lib/format'
 
@@ -30,10 +30,12 @@ export class ApiRequestError extends Error {
   readonly response: { error: APIProblem }
 }
 
-async function fetchAPI(path: string, options: RequestInit = {}) {
+async function fetchAPI(path: string, options: RequestInit = {}, scope?: string, version = 'v1') {
   let response: Response
   try {
-    response = await fetch('/api/v1' + path, { ...options, credentials: 'same-origin', cache: 'no-store' })
+    const headers = new Headers(options.headers)
+    if (scope) headers.set('X-Taraz-Organization', scope)
+    response = await fetch(`/api/${version}` + path, { ...options, headers, credentials: 'same-origin', cache: 'no-store' })
   } catch (error) {
     if (options.signal?.aborted) throw error
     throw new ApiRequestError(503, 'SERVICE_UNAVAILABLE', 'ارتباط با سرویس برقرار نشد.', true)
@@ -47,15 +49,15 @@ async function fetchAPI(path: string, options: RequestInit = {}) {
   return response
 }
 
-async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return (await fetchAPI(path, { signal })).json()
+async function read<T>(path: string, signal?: AbortSignal, scope?: string, version = 'v1'): Promise<T> {
+  return (await fetchAPI(path, { signal }, scope, version)).json()
 }
 
-function send(path: string, method: 'POST' | 'PATCH', body?: object, headers?: Record<string, string>) {
+function send(path: string, method: 'POST' | 'PATCH', body?: object, headers?: Record<string, string>, scope?: string, version = 'v1') {
   return fetchAPI(path, {
     method, headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  })
+  }, scope, version)
 }
 
 function units(value: string, scale = 2) {
@@ -75,7 +77,7 @@ function usage(row: WireLog): UsageLog {
   }
 }
 
-export async function getDemoUsageHistory(signal?: AbortSignal): Promise<Pick<DemoSnapshot, 'logs' | 'archive'>> {
+export async function getDemoUsageHistory(signal?: AbortSignal, scope?: string): Promise<Pick<DemoSnapshot, 'logs' | 'archive'>> {
   const logs: UsageLog[] = []
   const archive: UsageLog[] = []
   const to = new Date().toISOString()
@@ -83,7 +85,7 @@ export async function getDemoUsageHistory(signal?: AbortSignal): Promise<Pick<De
   do {
     const params = new URLSearchParams({ limit: '500', to })
     if (cursor) params.set('cursor', cursor)
-    const page: { items: WireLog[]; nextCursor: string | null } = await read('/reports/usage-logs?' + params, signal)
+    const page: { items: WireLog[]; nextCursor: string | null } = await read('/reports/usage-logs?' + params, signal, scope)
     for (const row of page.items) (row.archived ? archive : logs).push(usage(row))
     cursor = page.nextCursor
   } while (cursor)
@@ -143,8 +145,8 @@ function nextReceipt(receipt: WireReceipt): SimulationResult {
   }
 }
 
-export async function getDemoMetadata(signal?: AbortSignal): Promise<Omit<DemoSnapshot, 'logs' | 'archive'>> {
-  const snapshot = await read<WireSnapshot>('/dashboard/snapshot', signal)
+export async function getDemoMetadata(signal?: AbortSignal, scope?: string): Promise<Omit<DemoSnapshot, 'logs' | 'archive'>> {
+  const snapshot = await read<WireSnapshot>('/dashboard/snapshot', signal, scope)
   return {
     ...snapshot,
     organizations: snapshot.organizations.map(org => ({ ...org, wallet: units(org.wallet), budget: org.budget === null ? null : units(org.budget) })),
@@ -159,24 +161,27 @@ export async function getDemoMetadata(signal?: AbortSignal): Promise<Omit<DemoSn
   }
 }
 
-export const billingApi: BillingApi = {
+export function createBillingApi(scope?: string): BillingApi {
+  const request = (path: string, method: 'POST' | 'PATCH', body?: object, headers?: Record<string, string>) =>
+    send(path, method, body, headers, scope)
+  return {
   async getSnapshot(signal) {
-    const [metadata, history] = await Promise.all([getDemoMetadata(signal), getDemoUsageHistory(signal)])
+    const [metadata, history] = await Promise.all([getDemoMetadata(signal, scope), getDemoUsageHistory(signal, scope)])
     return { ...metadata, ...history }
   },
   async saveOrganization(draft, id) {
     const body = { ...draft, budget: draft.budget === null ? null : fixedUnits(draft.budget) }
-    const response = await send(id ? '/organizations/' + id : '/organizations', id ? 'PATCH' : 'POST', body)
+    const response = await request(id ? '/organizations/' + id : '/organizations', id ? 'PATCH' : 'POST', body)
     return (await response.json()).id
   },
   async saveProject(draft, id) {
     const path = id ? '/projects/' + id : '/organizations/' + draft.orgId + '/projects'
-    const response = await send(path, id ? 'PATCH' : 'POST', { name: draft.name, budget: fixedUnits(draft.budget), active: draft.active })
+    const response = await request(path, id ? 'PATCH' : 'POST', { name: draft.name, budget: fixedUnits(draft.budget), active: draft.active })
     return (await response.json()).id
   },
   async topUp(orgId, amount, note, operationId = crypto.randomUUID()) {
     try {
-      await send('/organizations/' + orgId + '/top-ups', 'POST', { amount: fixedUnits(amount), description: note },
+      await request('/organizations/' + orgId + '/top-ups', 'POST', { amount: fixedUnits(amount), description: note },
         { 'Idempotency-Key': operationId })
     } catch (error) {
       if (error instanceof ApiRequestError && error.status >= 500) throw new ApiRequestError(error.status, 'RESPONSE_LOST', error.message, true)
@@ -184,20 +189,20 @@ export const billingApi: BillingApi = {
     }
   },
   async issueKey({ projectId, ...body }) {
-    const response = await send('/projects/' + projectId + '/keys', 'POST', body)
+    const response = await request('/projects/' + projectId + '/keys', 'POST', body)
     const { id, secret } = await response.json()
     return { id, raw: secret }
   },
   async rotateKey(id) {
-    const response = await send('/keys/' + id + '/rotate', 'POST')
+    const response = await request('/keys/' + id + '/rotate', 'POST')
     const data = await response.json()
     return { id: data.id, raw: data.secret }
   },
   async revokeKey(id) {
-    await send('/keys/' + id + '/revoke', 'POST')
+    await request('/keys/' + id + '/revoke', 'POST')
   },
   async updateModel(id, pricing) {
-    await send('/models/' + id + '/pricing', 'PATCH', {
+    await request('/models/' + id + '/pricing', 'PATCH', {
       inputCostPer1K: fixedUnits(pricing.inputRate, 4), outputCostPer1K: fixedUnits(pricing.outputRate, 4), deprecated: pricing.deprecated,
     })
   },
@@ -207,7 +212,7 @@ export const billingApi: BillingApi = {
     const headers: Record<string, string> = { Authorization: 'Bearer ' + secret, 'Idempotency-Key': input.requestId }
     if (loseResponse) headers['X-Taraz-Simulate-Response-Loss'] = '1'
     try {
-      const response = await send('/simulator/requests', 'POST', {
+      const response = await request('/simulator/requests', 'POST', {
         modelCode: input.modelCode ?? input.modelId, promptTokens: input.input, completionTokens: input.output,
         latencyMs: input.latency, simulatedStatus: input.providerStatus,
       }, headers)
@@ -222,16 +227,19 @@ export const billingApi: BillingApi = {
     }
   },
   async markAlertRead(id) {
-    await send('/alerts/' + id + '/read', 'POST')
+    await request('/alerts/' + id + '/read', 'POST')
   },
   async archiveOldLogs() {
-    return (await (await send('/maintenance/archive', 'POST')).json()).moved
+    return (await (await request('/maintenance/archive', 'POST')).json()).moved
   },
+  }
 }
 
-export async function downloadUsageReport(format: 'xlsx' | 'pdf', filters: Record<string, string>) {
+export const billingApi = createBillingApi()
+
+export async function downloadUsageReport(format: 'xlsx' | 'pdf', filters: Record<string, string>, scope?: string) {
   const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ''))
-  const response = await fetchAPI('/reports/usage-logs/export/' + format + '?' + params)
+  const response = await fetchAPI('/reports/usage-logs/export/' + format + '?' + params, {}, scope)
   const suggestedName = response.headers.get('Content-Disposition')?.match(/filename="(taraz-usage-[0-9.-]+\.(?:pdf|xlsx))"/)?.[1]
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
@@ -241,4 +249,38 @@ export async function downloadUsageReport(format: 'xlsx' | 'pdf', filters: Recor
   link.click()
   link.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+export interface OrganizationAccess {
+  members: { id: string; email: string; name: string; role: MemberRole; active: boolean }[]
+  teams: { id: string; name: string; members: { userId: string }[] }[]
+}
+
+export const platformApi = {
+  async listScopes(signal?: AbortSignal) {
+    return (await read<{ items: OrganizationMembership[] }>('/session/scopes', signal, undefined, 'v2')).items
+  },
+  async switchScope(organizationId: string): Promise<OperatorSession> {
+    return (await send('/session/scope', 'POST', { organizationId }, undefined, undefined, 'v2')).json()
+  },
+  organizationAccess(scope: string, signal?: AbortSignal) {
+    return read<OrganizationAccess>('/organization/access', signal, scope, 'v2')
+  },
+  async organizationAudit(scope: string, signal?: AbortSignal) {
+    return (await read<{ items: { id: string; actorId: string | null; action: string; allowed: boolean; recordedAt: string }[] }>('/organization/audit', signal, scope, 'v2')).items
+  },
+  async setMember(scope: string, email: string, role: MemberRole, active: boolean) {
+    await send('/organization/members', 'POST', { email, role, active }, undefined, scope, 'v2')
+  },
+  async createTeam(scope: string, name: string) {
+    await send('/organization/teams', 'POST', { name }, undefined, scope, 'v2')
+  },
+  async setTeamMember(scope: string, team: string, userId: string, active: boolean) {
+    await send(`/organization/teams/${team}/members`, 'POST', { userId, active }, undefined, scope, 'v2')
+  },
+  async checkGateway(scope: string, secret: string, keyScope: KeyScope) {
+    return (await send('/gateway/access-check', 'POST', { scope: keyScope }, { Authorization: 'Bearer ' + secret }, scope, 'v2')).json() as Promise<{
+      keyId: string; projectId: string; rateLimitPerMin: number
+    }>
+  },
 }

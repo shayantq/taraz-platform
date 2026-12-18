@@ -12,7 +12,9 @@
   --radius-panel: .75rem;
   --tap-target: 2.75rem;
   --iris-ink: var(--iris);
-  --night: var(--sidebar);
+  --hover: #E8EDF7;
+  --overlay: #10152275;
+  --dialog-shadow: 0 16px 48px #17233B22;
   --canvas: #F5F7FC;
   --surface: #FFFFFF;
   --raised: #FFFFFF;
@@ -41,6 +43,9 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --hover: #222B3F;
+  --overlay: #05070DA8;
+  --dialog-shadow: 0 16px 48px #00000066;
   --canvas: #101522;
   --surface: #181F30;
   --raised: #222B3F;

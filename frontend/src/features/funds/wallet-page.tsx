@@ -1,17 +1,19 @@
-import { Plus, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Plus, ReceiptText, Wallet } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { MAIN_ORG } from '@/api/seed'
-import { date, monthKey, n, parseAmount, time } from '@/lib/format'
+import { date, monthKey, monthLabel, n, parseAmount, time } from '@/lib/format'
 import { Button } from '@/shared/ui/button'
-import { Badge, Currency, Heading, Notice, Table, dataText, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction } from '@/shared/ui/management'
+import { Badge, Currency, EmptyState, Heading, Identity, Notice, Table, dataText, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction } from '@/shared/ui/management'
 import type { ManagementProps } from '@/shared/ui/management'
+import { isOperator } from '@/api/permissions'
 
 type LedgerFilter = 'all' | 'top_up' | 'deduction'
 const ledgerPageSize = 12
 
-export function WalletPage({ api, state, refresh }: ManagementProps<'topUp'>) {
+export function WalletPage({ api, state, refresh, session }: ManagementProps<'topUp'>) {
+  const operator = isOperator(session)
   const [params, setParams] = useSearchParams()
   const [filter, setFilter] = useState<LedgerFilter>('all')
   const [page, setPage] = useState(1)
@@ -59,7 +61,7 @@ export function WalletPage({ api, state, refresh }: ManagementProps<'topUp'>) {
   }
 
   return <>
-    <Heading title="کیف پول و دفتر گردش" description="اعتبار سازمان را شارژ کنید و ریز شارژها و برداشت‌های مصرف را ببینید.">
+    <Heading title="کیف پول و دفتر گردش" description={operator ? 'اعتبار سازمان را شارژ کنید و ریز شارژها و برداشت‌های مصرف را ببینید.' : 'مانده و رویدادهای مالی سازمان فعال را مرور کنید.'}>
       {org && <label className="field"><span>سازمان کیف پول</span><select value={org.id} disabled={action.busy} onChange={event => {
         scopeChange(setParams, 'org', event.target.value)
         setPage(1)
@@ -68,51 +70,56 @@ export function WalletPage({ api, state, refresh }: ManagementProps<'topUp'>) {
         {organizations.map(({ org: item, depth }) => <option key={item.id} value={item.id}>{'↳ '.repeat(depth)}{item.name}</option>)}
       </select></label>}
     </Heading>
-    {!org ? <p className="panel empty-state">برای مشاهدهٔ کیف پول، ابتدا یک سازمان ایجاد کنید.</p> : <>
-      <div className="module-grid">
-        <section className="panel module-card">
-          <div className="panel-head"><div><h2>ماندهٔ کیف پول</h2><p>{org.name}</p></div><Wallet size={21} aria-hidden /></div>
-          <div className="stat-value"><Currency value={org.wallet} /></div>
-          <dl className="request-details">
-            <div><dt>شارژ ماه جاری</dt><dd><Currency value={monthlyAdded} /></dd></div>
-            <div><dt>برداشت ماه جاری</dt><dd><Currency value={monthlyDeducted} /></dd></div>
-            <div><dt>وضعیت سازمان</dt><dd><Badge active={org.status === 'active'}>{orgStatusLabels[org.status]}</Badge></dd></div>
+    {!org ? <div className="panel"><EmptyState>برای مشاهدهٔ کیف پول، ابتدا یک سازمان ایجاد کنید.</EmptyState></div> : <>
+      <section className="wallet-overview" aria-label="اعتبار و شارژ">
+        <div className="wallet-summary" style={operator ? undefined : { gridColumn: '1 / -1' }}>
+          <div className="panel-head"><div><h2>ماندهٔ کیف پول</h2><p>{org.name}</p></div><Wallet size={22} aria-hidden /></div>
+          <div className="wallet-balance"><Currency value={org.wallet} /></div>
+          <div className="wallet-state"><Badge tone={org.status === 'active' ? 'success' : org.status === 'suspended' ? 'warning' : 'neutral'}>{orgStatusLabels[org.status]}</Badge><span>{monthLabel(month)} · میلادی</span></div>
+          <dl className="wallet-month">
+            <div><dt><ArrowDownLeft size={17} aria-hidden /> شارژ ماه جاری</dt><dd className="credit-amount"><Currency value={monthlyAdded} /></dd></div>
+            <div><dt><ArrowUpRight size={17} aria-hidden /> برداشت ماه جاری</dt><dd><Currency value={monthlyDeducted} /></dd></div>
           </dl>
-        </section>
-        <section className="panel module-card">
-          <div className="panel-head"><div><h2>شارژ آزمایشی</h2><p>مبلغ به کیف پول همین سازمان اضافه می‌شود.</p></div><Plus size={21} aria-hidden /></div>
-          {org.status === 'closed' ? <p className="empty-state">سازمان بسته است و شارژ کیف پول در دسترس نیست.</p> :
-            <form key={org.id} className="form-grid" aria-busy={action.busy} onSubmit={topUp}>
-              <label className="field"><span>مبلغ شارژ (تومان)</span><input name="amount" inputMode="decimal" dir="ltr" required disabled={action.busy} /></label>
+        </div>
+        {operator && <div className="wallet-topup">
+          <div className="panel-head"><div><h2>شارژ آزمایشی</h2><p>افزایش موجودی کیف پول {org.name}</p></div></div>
+          {org.status === 'closed' ? <EmptyState>سازمان بسته است و شارژ کیف پول در دسترس نیست.</EmptyState> :
+            <form key={org.id} className="form-grid wallet-form" aria-busy={action.busy} onSubmit={topUp}>
+              <label className="field"><span>مبلغ شارژ (تومان)</span><input name="amount" inputMode="decimal" dir="ltr" placeholder="0.00" required disabled={action.busy} /></label>
               <label className="field"><span>توضیح (اختیاری)</span><input name="note" maxLength={320} disabled={action.busy} /></label>
               <Notice value={action.notice} />
-              <div className="inline-actions"><Button type="submit" disabled={action.busy}>{action.busy ? 'در حال ثبت…' : 'ثبت شارژ آزمایشی'}</Button></div>
+              <Button type="submit" disabled={action.busy}><Plus size={18} aria-hidden />{action.busy ? 'در حال ثبت…' : 'ثبت شارژ آزمایشی'}</Button>
             </form>}
-        </section>
-      </div>
-      <section className="panel module-card">
-        <div className="panel-head"><div><h2>دفتر گردش اعتبار</h2><p>مانده پس از هر رویداد</p></div><Wallet size={21} aria-hidden /></div>
-        <div className="inline-actions">
-          <label className="field"><span>نوع رویداد مالی</span><select value={filter} onChange={event => { setFilter(event.target.value as LedgerFilter); setPage(1) }}>
+        </div>}
+      </section>
+      <section className="module-card">
+        <div className="panel-head"><div><h2>دفتر گردش اعتبار</h2><p>ماندهٔ ثبت‌شده پس از هر رویداد مالی</p></div><ReceiptText size={20} aria-hidden /></div>
+        <div className="table-toolbar">
+          <label className="field toolbar-field"><span>نوع رویداد مالی</span><select value={filter} onChange={event => { setFilter(event.target.value as LedgerFilter); setPage(1) }}>
             <option value="all">همهٔ رویدادها</option><option value="top_up">شارژ کیف پول</option><option value="deduction">برداشت مصرف</option>
           </select></label>
+          <span className="result-count" aria-live="polite">{n(filtered.length)} رویداد</span>
         </div>
-        {shownEntries.length === 0 ? <p className="empty-state">تراکنشی برای نمایش وجود ندارد.</p> :
-          <Table label="جدول گردش اعتبار" headers={['نوع رویداد', 'مبلغ', 'ماندهٔ پس از رویداد', 'توضیح', 'زمان ثبت']}>
-            {shownEntries.map(entry => <tr key={entry.id}>
-              <td><Badge active={entry.kind === 'top_up'}>{entry.type === 'Refund' ? 'برگشت اعتبار'
-                : entry.type === 'ManualAdjustment' ? 'اصلاح دستی' : entry.kind === 'top_up' ? 'شارژ' : 'برداشت'}</Badge></td>
-              <td><Currency value={entry.amount} /></td>
-              <td><Currency value={entry.balance} /></td>
-              <td>{entry.note || '—'}{entry.logId && <small><bdi dir="ltr">{entry.logId}</bdi></small>}</td>
-              <td>{date(entry.createdAt)}<small>{time(entry.createdAt)}</small></td>
-            </tr>)}
+        {shownEntries.length === 0 ? <EmptyState>تراکنشی برای نمایش وجود ندارد.</EmptyState> :
+          <Table label="جدول گردش اعتبار" numericColumns={[1, 2]} headers={['نوع رویداد', 'مبلغ', 'ماندهٔ پس از رویداد', 'توضیح', 'زمان ثبت']}>
+            {shownEntries.map(entry => {
+              const ordinaryTopUp = entry.kind === 'top_up' && entry.type !== 'Refund' && entry.type !== 'ManualAdjustment'
+              const transactionLabel = entry.type === 'Refund' ? 'برگشت اعتبار'
+                : entry.type === 'ManualAdjustment' ? 'اصلاح دستی' : entry.kind === 'top_up' ? 'شارژ' : 'برداشت'
+              return <tr key={entry.id}>
+                <td><Identity icon={entry.type === 'Refund' || entry.type === 'ManualAdjustment' ? <ReceiptText size={17} /> : ordinaryTopUp ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />} title={transactionLabel} /></td>
+                <td className={'numeric-cell' + (ordinaryTopUp ? ' credit-amount' : '')}><strong><Currency value={entry.amount} /></strong></td>
+                <td className="numeric-cell"><Currency value={entry.balance} /></td>
+                <td>{entry.note || '—'}{entry.logId && <small><bdi dir="ltr">{entry.logId}</bdi></small>}</td>
+                <td>{date(entry.createdAt)}<small>{time(entry.createdAt)}</small></td>
+              </tr>
+            })}
           </Table>}
-        {pageCount > 1 && <div className="inline-actions" aria-label="صفحه‌بندی دفتر گردش">
-          <Button variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>قبلی</Button>
-          <span className="module-note" role="status">صفحهٔ {n(currentPage)} از {n(pageCount)}</span>
-          <Button variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>بعدی</Button>
-        </div>}
+        <div className="table-footer" aria-label="صفحه‌بندی دفتر گردش">
+          <span role="status">{n(shownEntries.length)} از {n(filtered.length)} رویداد · صفحهٔ {n(currentPage)} از {n(pageCount)}</span>
+          {pageCount > 1 && <div className="inline-actions"><Button variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>قبلی</Button>
+            <Button variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>بعدی</Button></div>}
+        </div>
       </section>
     </>}
   </>

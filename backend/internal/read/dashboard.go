@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strconv"
+	"taraz/demo/internal/access"
+	"taraz/demo/internal/core"
 	"time"
 )
 
@@ -57,6 +59,9 @@ var reportSections = map[string]reportSection{
 }
 
 func (s *Store) Dashboard(ctx context.Context, section string, filter Filter) (json.RawMessage, error) {
+	if !core.ActorFrom(ctx).Operator {
+		return nil, access.ErrDenied
+	}
 	if section == "alerts" {
 		constraint := ""
 		var args []any
@@ -101,18 +106,26 @@ func (s *Store) Dashboard(ctx context.Context, section string, filter Filter) (j
 }
 
 func (s *Store) Overview(ctx context.Context, id int64, days int, now time.Time) (map[string]any, error) {
+	actor := core.ActorFrom(ctx)
+	if !actor.Operator && actor.OrgID != id {
+		return nil, access.ErrDenied
+	}
+	predicate, scopeArgs, err := access.OrgPredicate(actor, "o.OrgID", access.WorkspaceRead)
+	if err != nil {
+		return nil, err
+	}
 	local := now.In(s.zone)
 	month := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, s.zone).UTC()
 	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, s.zone).AddDate(0, 0, 1-days).UTC()
 	var name, wallet, spent string
 	var cap sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT o.OrgName, CONVERT(varchar(32),o.WalletBalance),
+	err = s.db.QueryRowContext(ctx, `SELECT o.OrgName, CONVERT(varchar(32),o.WalletBalance),
 		CONVERT(varchar(32),o.MonthlyBudgetCap), CONVERT(varchar(48),COALESCE((SELECT SUM(h.ChargedCost)
 			FROM meter.UsageHistory h INNER JOIN iam.KeyMetadata k ON k.KeyID=h.KeyID
 			INNER JOIN org.Projects p ON p.ProjectID=k.ProjectID
 			WHERE p.OrgID=o.OrgID AND h.RequestedAt>=CONVERT(datetime2(3),@month) AND h.RequestedAt<CONVERT(datetime2(3),@now)),0))
-		FROM org.Organizations o WHERE o.OrgID=@org`, sql.Named("month", month), sql.Named("now", now),
-		sql.Named("org", id)).Scan(&name, &wallet, &cap, &spent)
+		FROM org.Organizations o WHERE o.OrgID=@org AND `+predicate, append([]any{sql.Named("month", month), sql.Named("now", now),
+		sql.Named("org", id)}, scopeArgs...)...).Scan(&name, &wallet, &cap, &spent)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +140,17 @@ func (s *Store) Overview(ctx context.Context, id int64, days int, now time.Time)
 		day := start.In(s.zone).AddDate(0, 0, i).Format("2006-01-02")
 		indexByDay[day], series[i] = i, dayPoint{Day: day, Charged: "0.00"}
 	}
+	predicate, scopeArgs, err = access.OrgPredicate(actor, "p.OrgID", access.WorkspaceRead)
+	if err != nil {
+		return nil, err
+	}
 	buckets, err := s.db.QueryContext(ctx, `SELECT CONVERT(char(10),CONVERT(date,h.RequestedAt
 		AT TIME ZONE 'UTC' AT TIME ZONE 'Iran Standard Time'),126), CONVERT(varchar(48),SUM(h.ChargedCost)), COUNT_BIG(*)
 		FROM meter.UsageHistory h INNER JOIN iam.KeyMetadata k ON k.KeyID=h.KeyID
 		INNER JOIN org.Projects p ON p.ProjectID=k.ProjectID
-		WHERE p.OrgID=@org AND h.RequestedAt>=CONVERT(datetime2(3),@start) AND h.RequestedAt<CONVERT(datetime2(3),@now)
+		WHERE p.OrgID=@org AND `+predicate+` AND h.RequestedAt>=CONVERT(datetime2(3),@start) AND h.RequestedAt<CONVERT(datetime2(3),@now)
 		GROUP BY CONVERT(date,h.RequestedAt AT TIME ZONE 'UTC' AT TIME ZONE 'Iran Standard Time')`,
-		sql.Named("org", id), sql.Named("start", start), sql.Named("now", now))
+		append([]any{sql.Named("org", id), sql.Named("start", start), sql.Named("now", now)}, scopeArgs...)...)
 	if err != nil {
 		return nil, err
 	}

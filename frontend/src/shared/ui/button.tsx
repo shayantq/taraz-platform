@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react'
 
 const buttonVariants = cva('button', {
   variants: {
-    variant: { primary: 'button-primary', outline: 'button-outline', ghost: 'button-ghost' },
+    variant: { primary: 'button-primary', outline: 'button-outline', ghost: 'button-ghost', danger: 'button-danger' },
     size: { default: '', icon: 'button-icon' },
   },
   defaultVariants: { variant: 'primary', size: 'default' },

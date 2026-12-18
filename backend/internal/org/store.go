@@ -103,3 +103,31 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, input ProjectDraft)
 		sql.Named("id", id), sql.Named("name", name), sql.Named("budget", budget), sql.Named("active", *input.Active))
 	return projectError(err)
 }
+
+func (s *Store) CreateTenant(ctx context.Context, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !core.Within(name, 160) {
+		return 0, core.ErrInvalidInput
+	}
+	var id int64
+	err := s.db.QueryRowContext(ctx, `EXEC org.CreateTenant @ActorID=@actor,@Name=@name`, sql.Named("actor", core.ActorFrom(ctx).UserID), sql.Named("name", name)).Scan(&id)
+	return id, err
+}
+
+func (s *Store) AssignTenantOrganization(ctx context.Context, tenant, org int64) error {
+	_, err := s.db.ExecContext(ctx, `EXEC org.AssignTenantOrganization @ActorID=@actor,@TenantID=@tenant,@OrgID=@org`,
+		sql.Named("actor", core.ActorFrom(ctx).UserID), sql.Named("tenant", tenant), sql.Named("org", org))
+	return err
+}
+
+func (s *Store) CreateTeam(ctx context.Context, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !core.Within(name, 160) {
+		return 0, core.ErrInvalidInput
+	}
+	actor := core.ActorFrom(ctx)
+	var id int64
+	err := s.db.QueryRowContext(ctx, `EXEC org.CreateTeam @ActorID=@actor,@TenantID=@tenant,@OrgID=@org,@Name=@name`,
+		sql.Named("actor", actor.UserID), sql.Named("tenant", actor.TenantID), sql.Named("org", actor.OrgID), sql.Named("name", name)).Scan(&id)
+	return id, err
+}

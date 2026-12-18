@@ -1,24 +1,33 @@
-import { Pencil, Tag } from 'lucide-react'
+import { Cpu, FlaskConical, Pencil } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { Model } from '@/api/types'
-import { date, fixedUnits, parseAmount, rate, time } from '@/lib/format'
+import { date, fixedUnits, n, parseAmount, rate, time } from '@/lib/format'
 import { Button } from '@/shared/ui/button'
-import { Badge, EditorDialog, FormActions, Heading, Notice, Table, dataText, focusOrigin, scopeChange, useWriteAction } from '@/shared/ui/management'
+import { Badge, EditorDialog, EmptyState, FormActions, Heading, Identity, Notice, SearchField, Table, ViewTabs, dataText, focusOrigin, matchesSearch, scopeChange, useWriteAction } from '@/shared/ui/management'
 import type { ManagementProps } from '@/shared/ui/management'
+import { isOperator } from '@/api/permissions'
 
 const rateMax = 999_999_999_999
 
-export function ModelsPage({ api, state, refresh }: ManagementProps<'updateModel'>) {
+export function ModelsPage({ api, state, refresh, session }: ManagementProps<'updateModel'>) {
+  const operator = isOperator(session)
   const [params, setParams] = useSearchParams()
   const history = params.get('view') === 'history'
+  const [query, setQuery] = useState('')
+  const [provider, setProvider] = useState('')
+  const [availability, setAvailability] = useState('')
   const [editing, setEditing] = useState<Model | null>(null)
   const fieldId = useId()
   const origin = useRef<HTMLButtonElement | null>(null)
   const action = useWriteAction(refresh)
   const models = new Map(state.models.map(model => [model.id, model]))
   const priceChanges = state.pricing.slice().reverse().sort((first, second) => second.createdAt.localeCompare(first.createdAt))
+  const providers = [...new Set(state.models.map(model => model.provider))]
+  const filtered = state.models.filter(model => (!provider || model.provider === provider)
+    && (!availability || model.deprecated === (availability === 'deprecated'))
+    && matchesSearch(query, model.name, model.code, model.provider))
 
   function begin(event: MouseEvent<HTMLButtonElement>, model: Model) {
     origin.current = event.currentTarget
@@ -48,39 +57,51 @@ export function ModelsPage({ api, state, refresh }: ManagementProps<'updateModel
   }
 
   return <>
-    <Heading title="مدل‌ها و تعرفه‌ها" description="تعرفهٔ ورودی، خروجی و دسترسی به هر مدل را تنظیم کنید.">
-      <div className="period-control" role="group" aria-label="نمای تعرفه‌ها">
-        <button type="button" aria-pressed={!history} onClick={() => scopeChange(setParams, 'view', '')}>کاتالوگ مدل‌ها</button>
-        <button type="button" aria-pressed={history} onClick={() => scopeChange(setParams, 'view', 'history')}>سابقهٔ تعرفه</button>
-      </div>
-    </Heading>
+    <Heading title="مدل‌ها و تعرفه‌ها" description="مدل‌های در دسترس و هزینهٔ هر ۱٬۰۰۰ توکن را مقایسه کنید." />
     {!editing && <Notice value={action.notice} />}
-    {!history ? <section className="panel module-card">
-      <div className="panel-head"><div><h2>کاتالوگ مدل‌ها</h2><p>تومان به‌ازای ۱٬۰۰۰ توکن، با چهار رقم اعشار</p></div><Tag size={21} aria-hidden /></div>
-      {state.models.length === 0 ? <p className="empty-state">مدلی در کاتالوگ ثبت نشده است.</p> :
-        <Table label="جدول تعرفهٔ مدل‌ها" headers={['مدل و شناسه', 'ارائه‌دهنده', 'تعرفهٔ ورودی', 'تعرفهٔ خروجی', 'وضعیت', 'عملیات']}>
-          {state.models.map(model => <tr key={model.id}>
-            <td><strong><bdi dir="ltr">{model.name}</bdi></strong><small><bdi dir="ltr">{model.code}</bdi></small></td>
+    <ViewTabs label="نمای تعرفه‌ها" value={history ? 'history' : 'catalog'}
+      options={[{ value: 'catalog', label: 'کاتالوگ مدل‌ها' }, { value: 'history', label: 'سابقهٔ تعرفه' }]}
+      onChange={value => scopeChange(setParams, 'view', value === 'history' ? 'history' : '')} />
+    {!history ? <section className="module-card catalog-panel">
+      <div className="table-toolbar">
+        <SearchField value={query} onChange={setQuery} label="جست‌وجوی مدل یا ارائه‌دهنده" placeholder="نام مدل یا ارائه‌دهنده…" />
+        <label className="field toolbar-field"><span>ارائه‌دهنده</span><select value={provider} onChange={event => setProvider(event.target.value)}>
+          <option value="">همهٔ ارائه‌دهندگان</option>
+          {providers.map(name => <option key={name} value={name}>{name}</option>)}
+        </select></label>
+        <label className="field toolbar-field"><span>وضعیت</span><select value={availability} onChange={event => setAvailability(event.target.value)}>
+          <option value="">همهٔ مدل‌ها</option><option value="active">فعال</option><option value="deprecated">منسوخ</option>
+        </select></label>
+        <span className="result-count" aria-live="polite">{n(filtered.length)} مدل</span>
+      </div>
+      {filtered.length === 0 ? <EmptyState>{state.models.length === 0 ? 'مدلی در کاتالوگ ثبت نشده است.' : 'مدلی مطابق این فیلترها پیدا نشد.'}</EmptyState> :
+        <Table label="جدول تعرفهٔ مدل‌ها" numericColumns={[2, 3]} headers={['مدل', 'ارائه‌دهنده', 'ورودی / ۱٬۰۰۰', 'خروجی / ۱٬۰۰۰', 'وضعیت', 'عملیات']}>
+          {filtered.map(model => <tr key={model.id}>
+            <td><Identity icon={<Cpu size={18} />} title={<bdi dir="ltr">{model.name}</bdi>} secondary={model.name !== model.code ? <bdi dir="ltr">{model.code}</bdi> : undefined} /></td>
             <td><bdi dir="ltr">{model.provider}</bdi></td>
-            <td><bdi>{rate(model.inputRate)}</bdi></td>
-            <td><bdi>{rate(model.outputRate)}</bdi></td>
-            <td><Badge active={!model.deprecated}>{model.deprecated ? 'منسوخ' : 'فعال'}</Badge></td>
-            <td><Button variant="ghost" aria-label={'ویرایش تعرفهٔ ' + model.name} onClick={event => begin(event, model)} disabled={action.busy}>
-              <Pencil size={17} aria-hidden /> ویرایش
-            </Button></td>
+            <td className="numeric-cell"><strong><bdi>{rate(model.inputRate)}</bdi></strong><small>تومان</small></td>
+            <td className="numeric-cell"><strong><bdi>{rate(model.outputRate)}</bdi></strong><small>تومان</small></td>
+            <td><Badge tone={model.deprecated ? 'neutral' : 'success'}>{model.deprecated ? 'منسوخ' : 'فعال'}</Badge></td>
+            <td><div className="row-actions">
+              {operator && !model.deprecated && <Button variant="outline" asChild><Link to={'/dashboard/simulator?' + new URLSearchParams({ model: model.id })} aria-label={'آزمایش مدل ' + model.name}><FlaskConical size={16} aria-hidden /> آزمایش</Link></Button>}
+              {operator && <Button variant="ghost" size="icon" aria-label={'ویرایش تعرفهٔ ' + model.name} title="ویرایش تعرفه" onClick={event => begin(event, model)} disabled={action.busy}>
+                <Pencil size={17} aria-hidden />
+              </Button>}
+            </div></td>
           </tr>)}
         </Table>}
-    </section> : <section className="panel module-card">
-      <div className="panel-head"><div><h2>سوابق تغییر تعرفه</h2><p>تعرفهٔ تازه برای درخواست‌های بعدی اعمال می‌شود. درخواست‌های قبلی نرخ ثبت‌شدهٔ خود را دارند.</p></div><Tag size={21} aria-hidden /></div>
-      {priceChanges.length === 0 ? <p className="empty-state">هنوز تغییری در تعرفهٔ مدل‌ها ثبت نشده است.</p> :
-        <Table label="جدول سابقهٔ تعرفه" headers={['مدل', 'زمان تغییر', 'ورودی قبل', 'ورودی بعد', 'خروجی قبل', 'خروجی بعد']}>
+      <div className="table-footer"><span>تعرفه‌ها به تومان و با چهار رقم اعشار</span><span>{n(filtered.length)} از {n(state.models.length)} مدل</span></div>
+    </section> : <section className="module-card">
+      <div className="panel-head"><div><h2>سوابق تغییر تعرفه</h2><p>تعرفهٔ تازه برای درخواست‌های بعدی اعمال می‌شود. درخواست‌های قبلی نرخ ثبت‌شدهٔ خود را دارند.</p></div><span className="result-count">{n(priceChanges.length)} تغییر</span></div>
+      {priceChanges.length === 0 ? <EmptyState>هنوز تغییری در تعرفهٔ مدل‌ها ثبت نشده است.</EmptyState> :
+        <Table label="جدول سابقهٔ تعرفه" numericColumns={[2, 3, 4, 5]} headers={['مدل', 'زمان تغییر', 'ورودی قبل', 'ورودی بعد', 'خروجی قبل', 'خروجی بعد']}>
           {priceChanges.map(change => <tr key={change.id}>
-            <td><strong><bdi dir="ltr">{models.get(change.modelId)?.name ?? change.modelId}</bdi></strong></td>
+            <td><Identity icon={<Cpu size={18} />} title={<bdi dir="ltr">{models.get(change.modelId)?.name ?? change.modelId}</bdi>} /></td>
             <td>{date(change.createdAt)}<small>{time(change.createdAt)}</small></td>
-            <td><bdi>{rate(change.beforeInput)}</bdi></td>
-            <td><bdi>{rate(change.afterInput)}</bdi></td>
-            <td><bdi>{rate(change.beforeOutput)}</bdi></td>
-            <td><bdi>{rate(change.afterOutput)}</bdi></td>
+            <td className="numeric-cell"><bdi>{rate(change.beforeInput)}</bdi></td>
+            <td className="numeric-cell"><strong><bdi>{rate(change.afterInput)}</bdi></strong></td>
+            <td className="numeric-cell"><bdi>{rate(change.beforeOutput)}</bdi></td>
+            <td className="numeric-cell"><strong><bdi>{rate(change.afterOutput)}</bdi></strong></td>
           </tr>)}
         </Table>}
     </section>}

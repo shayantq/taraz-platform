@@ -3,8 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"time"
 
+	"taraz/demo/internal/access"
+	"taraz/demo/internal/core"
 	"taraz/demo/internal/funds"
 	"taraz/demo/internal/iam"
 	"taraz/demo/internal/meter"
@@ -14,9 +17,29 @@ import (
 )
 
 type sessions interface {
-	Authenticate(string, string, time.Time) (string, iam.Session, error)
-	Lookup(string, time.Time) (iam.Session, bool)
-	Revoke(string)
+	AuthenticateRequest(context.Context, string, string, string, string) (string, iam.Session, error)
+	LookupRequest(context.Context, string) (iam.Session, error)
+	RevokeRequest(context.Context, string) error
+}
+
+type platformIdentity interface {
+	ListScopes(context.Context) (json.RawMessage, error)
+	SwitchScope(context.Context, string, int64) (string, iam.Session, error)
+	CreateUser(context.Context, iam.UserDraft) (int64, error)
+	SetMembership(context.Context, int64, iam.MembershipDraft) error
+	SetTeamMember(context.Context, int64, iam.TeamMembershipDraft) error
+	OrganizationAccess(context.Context) (map[string]json.RawMessage, error)
+}
+
+type tenantCommands interface {
+	CreateTenant(context.Context, string) (int64, error)
+	AssignTenantOrganization(context.Context, int64, int64) error
+	CreateTeam(context.Context, string) (int64, error)
+}
+
+type auditEvents interface {
+	Record(context.Context, core.Actor, string, bool) error
+	OrganizationEvents(context.Context) (json.RawMessage, error)
 }
 
 type organizationCommands interface {
@@ -52,14 +75,21 @@ type readModel interface {
 
 // Dependencies are the ports needed by the v1 demo adapter.
 type Dependencies struct {
-	Sessions      sessions
-	Organizations organizationCommands
-	Keys          keyCommands
-	Funds         financialCommands
-	Read          readModel
-	UpdateModel   func(context.Context, int64, price.ModelDraft) error
-	MarkAlertRead func(context.Context, int64) error
-	Ready         func(context.Context) error
-	Zone          *time.Location
-	SecureCookies bool
+	Sessions        sessions
+	Identity        platformIdentity
+	Tenants         tenantCommands
+	SetGatewayGrant func(context.Context, int64, access.GatewayGrant) error
+	CheckGatewayKey func(context.Context, string, string) (iam.GatewayAdmission, error)
+	Audit           auditEvents
+	Organizations   organizationCommands
+	Keys            keyCommands
+	Funds           financialCommands
+	DemoFinance     func(context.Context, funds.DemoCommand) (json.RawMessage, error)
+	Read            readModel
+	UpdateModel     func(context.Context, int64, price.ModelDraft) error
+	MarkAlertRead   func(context.Context, int64) error
+	Ready           func(context.Context) error
+	Metrics         func(context.Context, io.Writer) error
+	Zone            *time.Location
+	SecureCookies   bool
 }

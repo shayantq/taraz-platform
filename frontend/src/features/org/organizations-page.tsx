@@ -1,15 +1,16 @@
-import { Building2, Pencil, Plus } from 'lucide-react'
+import { Building2, FolderKanban, Pencil, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { DemoSnapshot, Organization, OrgStatus, Project } from '@/api/types'
-import { fixedUnits, monthKey, parseAmount } from '@/lib/format'
+import { fixedUnits, monthKey, n, parseAmount } from '@/lib/format'
 import { Button } from '@/shared/ui/button'
 import {
-  Badge, Currency, EditorDialog, FormActions, Heading, Notice, Table, dataText,
-  focusOrigin, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction,
+  Badge, Currency, EditorDialog, EmptyState, FormActions, Heading, Identity, Notice, SearchField, Table, dataText,
+  focusOrigin, matchesSearch, moneyMax, orderedOrganizations, orgStatusLabels, scopeChange, useWriteAction,
 } from '@/shared/ui/management'
 import type { ManagementProps } from '@/shared/ui/management'
+import { hasPermission, isOperator } from '@/api/permissions'
 
 const walletPath = (orgId: string) => '/dashboard/wallet?' + new URLSearchParams({ org: orgId })
 const keysPath = (projectId: string) => '/dashboard/keys?' + new URLSearchParams({ project: projectId })
@@ -104,16 +105,21 @@ function ProjectForm({ editor, organizations, spent, action, save }: {
   </form>
 }
 
-export function OrganizationsPage({ api, state, refresh }: ManagementProps<'saveOrganization' | 'saveProject'>) {
+export function OrganizationsPage({ api, state, refresh, session }: ManagementProps<'saveOrganization' | 'saveProject'>) {
+  const operator = isOperator(session)
   const [params, setParams] = useSearchParams()
   const orgId = state.organizations.find(org => org.id === params.get('org'))?.id ?? ''
+  const [orgQuery, setOrgQuery] = useState('')
+  const [projectQuery, setProjectQuery] = useState('')
   const [orgEditor, setOrgEditor] = useState<OrgEditorState | null>(null)
   const [projectEditor, setProjectEditor] = useState<ProjectEditorState | null>(null)
   const origin = useRef<HTMLButtonElement | null>(null)
   const action = useWriteAction(refresh)
   const organizations = orderedOrganizations(state.organizations)
   const names = new Map(state.organizations.map(org => [org.id, org.name]))
-  const projects = state.projects.filter(project => !orgId || project.orgId === orgId)
+  const visibleOrganizations = organizations.filter(({ org }) => matchesSearch(orgQuery, org.name, org.email, org.parentId ? names.get(org.parentId) : ''))
+  const projects = state.projects.filter(project => (!orgId || project.orgId === orgId)
+    && matchesSearch(projectQuery, project.name, names.get(project.orgId)))
   const spending = monthlyProjectSpend(state)
   const restoreFocus = () => focusOrigin(origin.current)
 
@@ -167,63 +173,74 @@ export function OrganizationsPage({ api, state, refresh }: ManagementProps<'save
   }
 
   return <>
-    <Heading title="سازمان‌ها و پروژه‌ها" description="ساختار تیم‌ها، وضعیت دسترسی و بودجهٔ ماهانه را مدیریت کنید.">
-      <Button onClick={event => editOrg(event)} disabled={action.busy}><Plus size={18} aria-hidden /> سازمان تازه</Button>
+    <Heading title="سازمان‌ها و پروژه‌ها" description="ساختار تیم‌ها، بودجه‌ها و وضعیت دسترسی را مدیریت کنید.">
+      <Button variant="outline" asChild><a href="#organization-projects">پروژه‌ها</a></Button>
+      {operator && <Button onClick={event => editOrg(event)} disabled={action.busy}><Plus size={18} aria-hidden /> سازمان تازه</Button>}
     </Heading>
     {!orgEditor && !projectEditor && <Notice value={action.notice} />}
-    <section className="panel module-card">
-      <div className="panel-head"><div><h2>سازمان‌ها و زیرتیم‌ها</h2><p>هر زیرتیم کیف پول و بودجهٔ مستقل دارد.</p></div><Building2 size={21} aria-hidden /></div>
-      {organizations.length === 0 ? <p className="empty-state">سازمانی ثبت نشده است.</p> :
-        <Table label="جدول سازمان‌ها" headers={['نام و ایمیل', 'سازمان والد', 'وضعیت', 'ماندهٔ کیف پول', 'سقف ماهانه', 'عملیات']}>
-          {organizations.map(({ org, depth }) => <tr key={org.id}>
+    <section className="module-card">
+      <div className="panel-head"><div><h2>سازمان‌ها و زیرتیم‌ها</h2><p>کیف پول و سقف اعتبار هر تیم</p></div><Building2 size={20} aria-hidden /></div>
+      <div className="table-toolbar">
+        <SearchField value={orgQuery} onChange={setOrgQuery} label="جست‌وجوی سازمان" placeholder="نام یا ایمیل سازمان…" />
+        <span className="result-count" aria-live="polite">{n(visibleOrganizations.length)} سازمان</span>
+      </div>
+      {visibleOrganizations.length === 0 ? <EmptyState>{organizations.length === 0 ? 'سازمانی ثبت نشده است.' : 'سازمانی مطابق جست‌وجو پیدا نشد.'}</EmptyState> :
+        <Table label="جدول سازمان‌ها" numericColumns={[3, 4]} headers={['نام و ایمیل', 'سازمان والد', 'وضعیت', 'ماندهٔ کیف پول', 'سقف ماهانه', 'عملیات']}>
+          {visibleOrganizations.map(({ org, depth }) => <tr key={org.id}>
             <td style={{ paddingInlineStart: 16 + Math.min(depth, 5) * 12 }}>
-              <strong>{depth > 0 && <span aria-hidden="true">↳ </span>}{org.name}</strong><small><bdi dir="ltr">{org.email}</bdi></small>
+              <Identity icon={<Building2 size={17} />} title={<>{depth > 0 && <span className="tree-branch" aria-hidden="true">↳ </span>}{org.name}</>}
+                secondary={<bdi dir="ltr">{org.email}</bdi>} />
             </td>
             <td>{org.parentId ? names.get(org.parentId) ?? '—' : '—'}</td>
-            <td><Badge active={org.status === 'active'}>{orgStatusLabels[org.status]}</Badge>
+            <td><Badge tone={org.status === 'active' ? 'success' : org.status === 'suspended' ? 'warning' : 'neutral'}>{orgStatusLabels[org.status]}</Badge>
               {org.suspensionReason === 'credit' && <small>کمبود اعتبار</small>}
             </td>
-            <td><Currency value={org.wallet} /></td>
-            <td>{org.budget === null ? 'بدون سقف' : <Currency value={org.budget} />}</td>
-            <td><div className="inline-actions">
-              <Button variant="ghost" asChild><Link to={walletPath(org.id)} aria-label={'کیف پول ' + org.name}>کیف پول</Link></Button>
+            <td className="numeric-cell"><strong><Currency value={org.wallet} /></strong></td>
+            <td className="numeric-cell">{org.budget === null ? 'بدون سقف' : <Currency value={org.budget} />}</td>
+            <td><div className="row-actions">
+              {hasPermission(session, 'finance.read') && <Button variant="ghost" asChild><Link to={walletPath(org.id)} aria-label={'کیف پول ' + org.name}>کیف پول</Link></Button>}
               <Button variant="ghost" asChild><a href={'?' + new URLSearchParams({ org: org.id }) + '#organization-projects'} onClick={event => {
                 if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
                 event.preventDefault()
+                setProjectQuery('')
                 scopeChange(setParams, 'org', org.id)
                 document.getElementById('organization-projects')?.focus()
+                document.getElementById('organization-projects')?.scrollIntoView({ block: 'start' })
               }} aria-label={'مشاهدهٔ پروژه‌های ' + org.name}>پروژه‌ها</a></Button>
-              <Button variant="ghost" size="icon" aria-label={'ویرایش سازمان ' + org.name} onClick={event => editOrg(event, org)} disabled={action.busy}><Pencil size={17} aria-hidden /></Button>
+              {operator && <Button variant="ghost" size="icon" aria-label={'ویرایش سازمان ' + org.name} title="ویرایش" onClick={event => editOrg(event, org)} disabled={action.busy}><Pencil size={17} aria-hidden /></Button>}
             </div></td>
           </tr>)}
         </Table>}
     </section>
-    <section className="panel module-card" id="organization-projects" tabIndex={-1} aria-labelledby="organization-projects-title">
+    <section className="module-card" id="organization-projects" tabIndex={-1} aria-labelledby="organization-projects-title">
       <div className="panel-head">
-        <div><h2 id="organization-projects-title">پروژه‌ها</h2><p>سقف، مصرف و ماندهٔ هر پروژه در ماه جاری</p></div>
-        <Button variant="outline" onClick={event => editProject(event)} disabled={organizations.length === 0 || action.busy}><Plus size={18} aria-hidden /> پروژهٔ تازه</Button>
+        <div><h2 id="organization-projects-title">پروژه‌ها</h2><p>سقف، مصرف و ماندهٔ ماه جاری</p></div>
+        {operator && <Button variant="outline" onClick={event => editProject(event)} disabled={organizations.length === 0 || action.busy}><Plus size={18} aria-hidden /> پروژهٔ تازه</Button>}
       </div>
-      <div className="inline-actions">
-        <label className="field"><span>فیلتر سازمان پروژه‌ها</span>
+      <div className="table-toolbar">
+        <SearchField value={projectQuery} onChange={setProjectQuery} label="جست‌وجوی پروژه" placeholder="نام پروژه یا سازمان…" />
+        <label className="field toolbar-field"><span>سازمان پروژه‌ها</span>
           <select value={orgId} onChange={event => scopeChange(setParams, 'org', event.target.value)}>
             <option value="">همهٔ سازمان‌ها</option>
             {organizations.map(({ org, depth }) => <option key={org.id} value={org.id}>{'↳ '.repeat(depth)}{org.name}</option>)}
           </select>
         </label>
+        <span className="result-count" aria-live="polite">{n(projects.length)} پروژه</span>
       </div>
-      {projects.length === 0 ? <p className="empty-state">پروژه‌ای برای نمایش وجود ندارد.</p> :
-        <Table label="جدول پروژه‌ها" headers={['پروژه و سازمان', 'وضعیت', 'سقف ماهانه', 'مصرف ماه جاری', 'ماندهٔ بودجه', 'عملیات']}>
+      {projects.length === 0 ? <EmptyState>پروژه‌ای مطابق این محدوده وجود ندارد.</EmptyState> :
+        <Table label="جدول پروژه‌ها" numericColumns={[2, 3, 4]} headers={['پروژه و سازمان', 'وضعیت', 'سقف ماهانه', 'مصرف ماه جاری', 'ماندهٔ بودجه', 'عملیات']}>
           {projects.map(project => {
             const spent = spending.get(project.id) ?? 0
+            const percentage = project.budget > 0 ? Math.min(100, Math.max(0, spent / project.budget * 100)) : 0
             return <tr key={project.id}>
-              <td><strong>{project.name}</strong><small>{names.get(project.orgId)}</small></td>
-              <td><Badge active={project.active}>{project.active ? 'فعال' : 'غیرفعال'}</Badge></td>
-              <td><Currency value={project.budget} /></td>
-              <td><Currency value={spent} /></td>
-              <td><Currency value={Math.max(0, project.budget - spent)} />{spent > project.budget && <small>عبور از سقف</small>}</td>
-              <td><div className="inline-actions">
+              <td><Identity icon={<FolderKanban size={17} />} title={project.name} secondary={names.get(project.orgId)} /></td>
+              <td><Badge tone={project.active ? 'success' : 'neutral'}>{project.active ? 'فعال' : 'غیرفعال'}</Badge></td>
+              <td className="numeric-cell"><Currency value={project.budget} /></td>
+              <td className="numeric-cell"><Currency value={spent} /><div className="quota-line" aria-hidden><span style={{ width: percentage + '%', backgroundColor: percentage >= 100 ? 'var(--error-text)' : percentage >= 80 ? 'var(--warning-text)' : 'var(--iris)' }} /></div></td>
+              <td className="numeric-cell"><strong><Currency value={Math.max(0, project.budget - spent)} /></strong>{spent > project.budget && <small>عبور از سقف</small>}</td>
+              <td><div className="row-actions">
                 <Button variant="ghost" asChild><Link to={keysPath(project.id)} aria-label={'کلیدهای پروژهٔ ' + project.name}>کلیدها</Link></Button>
-                <Button variant="ghost" size="icon" aria-label={'ویرایش پروژهٔ ' + project.name} onClick={event => editProject(event, project)} disabled={action.busy}><Pencil size={17} aria-hidden /></Button>
+                {operator && <Button variant="ghost" size="icon" aria-label={'ویرایش پروژهٔ ' + project.name} title="ویرایش" onClick={event => editProject(event, project)} disabled={action.busy}><Pencil size={17} aria-hidden /></Button>}
               </div></td>
             </tr>
           })}

@@ -1,6 +1,7 @@
 package iam
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/argon2"
+	"taraz/demo/internal/core"
 )
 
 const (
@@ -29,8 +31,18 @@ type Operator struct {
 }
 
 type Session struct {
-	Operator Operator  `json:"operator"`
-	Expires  time.Time `json:"expiresAt"`
+	Operator         Operator   `json:"operator"`
+	Expires          time.Time  `json:"expiresAt"`
+	PlatformOperator bool       `json:"platformOperator"`
+	Scope            *Scope     `json:"scope"`
+	Actor            core.Actor `json:"-"`
+}
+
+type Scope struct {
+	TenantID    string   `json:"tenantId"`
+	OrgID       string   `json:"orgId"`
+	Role        string   `json:"role"`
+	Permissions []string `json:"permissions"`
 }
 
 var (
@@ -98,7 +110,7 @@ func (s *DemoSessions) Authenticate(email, password string, now time.Time) (stri
 		}
 	}
 	s.active[sha256.Sum256([]byte(token))] = expiry
-	return token, Session{Operator: s.operator, Expires: expiry}, nil
+	return token, Session{Operator: s.operator, Expires: expiry, PlatformOperator: true, Actor: core.Actor{UserID: 1, Operator: true}}, nil
 }
 
 func (s *DemoSessions) Lookup(token string, now time.Time) (Session, bool) {
@@ -110,11 +122,33 @@ func (s *DemoSessions) Lookup(token string, now time.Time) (Session, bool) {
 		delete(s.active, digest)
 		return Session{}, false
 	}
-	return Session{Operator: s.operator, Expires: expiry}, true
+	return Session{Operator: s.operator, Expires: expiry, PlatformOperator: true, Actor: core.Actor{UserID: 1, Operator: true}}, true
 }
 
 func (s *DemoSessions) Revoke(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.active, sha256.Sum256([]byte(token)))
+}
+
+// The in-memory implementation remains a test adapter for the v1 contract.
+func (s *DemoSessions) AuthenticateRequest(_ context.Context, email, password, source, previous string) (string, Session, error) {
+	token, session, err := s.Authenticate(email, password, time.Now().UTC())
+	if err == nil {
+		s.Revoke(previous)
+	}
+	return token, session, err
+}
+
+func (s *DemoSessions) LookupRequest(_ context.Context, token string) (Session, error) {
+	session, ok := s.Lookup(token, time.Now())
+	if !ok {
+		return Session{}, ErrNoSession
+	}
+	return session, nil
+}
+
+func (s *DemoSessions) RevokeRequest(_ context.Context, token string) error {
+	s.Revoke(token)
+	return nil
 }

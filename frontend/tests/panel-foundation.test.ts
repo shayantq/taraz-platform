@@ -1,9 +1,49 @@
 import { describe, expect, it } from 'vitest'
-import { getDemoMetadata, getDemoUsageHistory } from '@/api/http'
-import { panelRoutes, resumePanelPath } from '@/app/panel-routes'
+import { createBillingApi, getDemoMetadata, getDemoUsageHistory } from '@/api/http'
+import { panelRoutes, resumePanelPath, routeAllowed } from '@/app/panel-routes'
+import type { OperatorSession } from '@/api/contract'
+import { sessionIdentity } from '@/api/permissions'
 import { localeLayout, parseAppearance, resolveAppearance } from '@/shared/ui/appearance'
+import { matchesSearch } from '@/shared/ui/management'
 
 describe('demo panel foundation', () => {
+  it('isolates scoped query identity and rejects unavailable product routes', () => {
+    const viewer: OperatorSession = { operator: { id: '42', email: 'viewer@example.test', name: 'Viewer' }, expiresAt: '2027-01-01T00:00:00Z',
+      platformOperator: false, scope: { tenantId: '1', orgId: '11', role: 'viewer', permissions: ['workspace.read'] } }
+    expect(routeAllowed(viewer, '/dashboard')).toBe(true)
+    expect(routeAllowed(viewer, '/dashboard/wallet')).toBe(false)
+    expect(routeAllowed(viewer, '/dashboard/access')).toBe(false)
+    expect(routeAllowed(viewer, '/dashboard/simulator')).toBe(false)
+    expect(sessionIdentity({ ...viewer, scope: { ...viewer.scope!, orgId: '12' } })).not.toBe(sessionIdentity(viewer))
+    const disabled = { ...viewer, scope: { ...viewer.scope!, permissions: [] } }
+    expect(routeAllowed(disabled, '/dashboard')).toBe(false)
+    expect(sessionIdentity(disabled)).not.toBe(sessionIdentity(viewer))
+  })
+
+  it('binds API commands to the original organization rather than a mutable browser scope', async () => {
+    const originalFetch = globalThis.fetch
+    const scopes: (string | null)[] = []
+    globalThis.fetch = async (_, options) => {
+      scopes.push(new Headers(options?.headers).get('X-Taraz-Organization'))
+      return Response.json({ id: '7', secret: 'test-fixture' })
+    }
+    try {
+      const first = createBillingApi('11')
+      const second = createBillingApi('12')
+      await first.rotateKey('1')
+      await second.rotateKey('2')
+      await first.rotateKey('1')
+      expect(scopes).toEqual(['11', '12', '11'])
+    } finally { globalThis.fetch = originalFetch }
+  })
+  it('searches case-insensitively across visible catalog and resource values', () => {
+    expect(matchesSearch('  GPT  ', 'gpt-demo-mini', 'OpenAI (Demo)')).toBe(true)
+    expect(matchesSearch('پشتیبانی', 'آوند', 'تیم پشتیبانی')).toBe(true)
+    expect(matchesSearch('tz_sample', undefined, 'tz_sample_product')).toBe(true)
+    expect(matchesSearch('unknown', null, 'gpt-demo-mini')).toBe(false)
+    expect(matchesSearch('   ', undefined)).toBe(true)
+  })
+
   it('preserves panel URLs and opens allowed deep links after sign-in', () => {
     expect(panelRoutes.map(route => route.path)).toEqual([
       '/dashboard',

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 
 export const localeLayout = {
   fa: { language: 'fa', direction: 'rtl' },
@@ -53,6 +54,7 @@ export function useAppearance() {
 export function AppearanceSelect({ preference, selectPreference }: ReturnType<typeof useAppearance>) {
   return (
     <label className="appearance-control">
+      {preference === 'dark' ? <Moon size={16} aria-hidden /> : preference === 'light' ? <Sun size={16} aria-hidden /> : <Monitor size={16} aria-hidden />}
       <span className="sr-only">تم نمایش</span>
       <select value={preference} onChange={event => selectPreference(parseAppearance(event.target.value))}>
         <option value="system">تم سیستم</option>

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"taraz/demo/internal/access"
+	"taraz/demo/internal/core"
 	"taraz/demo/internal/core/sqlserver"
 )
 
@@ -54,11 +56,11 @@ var collections = map[Collection]collection{
 		id: "ProjectID", parent: "OrgID", orderBy: "ProjectID",
 	},
 	"keys": {
-		query: `SELECT CONVERT(varchar(20), KeyID) AS id, CONVERT(varchar(20), ProjectID) AS projectId,
-			COALESCE(DisplayName, CONVERT(nvarchar(160), KeyPrefix)) AS name, KeyPrefix AS prefix, RateLimitPerMin AS rpm,
-			CONVERT(varchar(23), ExpiresAt, 126) + 'Z' AS expiresAt, IsRevoked AS revoked,
-			CONVERT(varchar(23), CreatedAt, 126) + 'Z' AS createdAt FROM iam.KeyMetadata`,
-		id: "KeyID", parent: "ProjectID", orderBy: "KeyID",
+		query: `SELECT CONVERT(varchar(20), k.KeyID) AS id, CONVERT(varchar(20), k.ProjectID) AS projectId,
+			COALESCE(k.DisplayName, CONVERT(nvarchar(160), k.KeyPrefix)) AS name, k.KeyPrefix AS prefix, k.RateLimitPerMin AS rpm,
+			CONVERT(varchar(23), k.ExpiresAt, 126) + 'Z' AS expiresAt, k.IsRevoked AS revoked,
+			CONVERT(varchar(23), k.CreatedAt, 126) + 'Z' AS createdAt FROM iam.KeyMetadata k`,
+		id: "k.KeyID", parent: "k.ProjectID", orderBy: "k.KeyID",
 	},
 	"models": {
 		query: `SELECT CONVERT(varchar(20), ModelID) AS id, ModelCode AS code, ModelCode AS name, ProviderName AS provider,
@@ -105,6 +107,49 @@ func (s *Store) readCollection(ctx context.Context, name Collection, constraint 
 	if !ok {
 		return nil, sql.ErrNoRows
 	}
+	actor := core.ActorFrom(ctx)
+	permission := access.WorkspaceRead
+	if name == Ledger {
+		permission = access.FinanceRead
+	}
+	if !access.Permitted(actor, permission) {
+		return nil, access.ErrDenied
+	}
+	if !actor.Operator {
+		column := "@actorOrg"
+		switch name {
+		case Organizations:
+			column = "OrgID"
+			statement.query = strings.Replace(statement.query, "CONVERT(varchar(20), ParentOrgID) AS parentId", "CAST(NULL AS varchar(20)) AS parentId", 1)
+		case Projects, Alerts:
+			column = "OrgID"
+		case Ledger:
+			column = "tx.OrgID"
+		case APIKeys:
+			column = "g.OrgID"
+			statement.query = strings.Replace(statement.query, " FROM iam.KeyMetadata k", `, JSON_QUERY(CASE WHEN g.InvokeAllowed=1 AND g.ModelsReadAllowed=1 THEN '["gateway:invoke","models:read"]'
+				WHEN g.InvokeAllowed=1 THEN '["gateway:invoke"]' ELSE '["models:read"]' END) AS scopes
+				FROM iam.KeyMetadata k JOIN iam.GatewayKeyMetadata g ON g.KeyID=k.KeyID
+				JOIN org.Projects p ON p.ProjectID=k.ProjectID AND p.OrgID=g.OrgID`, 1)
+		case Models, Pricing:
+		default:
+			return nil, access.ErrDenied
+		}
+		predicate, scopeArgs, err := access.OrgPredicate(actor, column, permission)
+		if err != nil {
+			return nil, err
+		}
+		if name == APIKeys {
+			predicate += " AND g.TenantID=@actorTenant"
+		}
+		if constraint == "" {
+			constraint = " WHERE "
+		} else {
+			constraint += " AND "
+		}
+		constraint += predicate
+		args = append(args, scopeArgs...)
+	}
 	return s.readJSON(ctx, statement.query+constraint+" ORDER BY "+statement.orderBy, args...)
 }
 
@@ -150,6 +195,25 @@ func (s *Store) Related(ctx context.Context, child Collection, id int64) (json.R
 
 func (s *Store) Snapshot(ctx context.Context) (map[string]json.RawMessage, error) {
 	names := []Collection{Organizations, Projects, APIKeys, Models, Ledger, Alerts, Pricing}
+	actor := core.ActorFrom(ctx)
+	if !access.Permitted(actor, access.WorkspaceRead) {
+		return nil, access.ErrDenied
+	}
+	if !actor.Operator {
+		data := make(map[string]json.RawMessage, len(names))
+		for _, name := range names {
+			if name == Ledger && !access.Permitted(actor, access.FinanceRead) {
+				data[string(name)] = json.RawMessage("[]")
+				continue
+			}
+			rows, err := s.List(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			data[string(name)] = rows
+		}
+		return data, nil
+	}
 	statements := make([]string, len(names))
 	results := make([]string, len(names))
 	targets := make([]any, len(names))
@@ -169,6 +233,9 @@ func (s *Store) Snapshot(ctx context.Context) (map[string]json.RawMessage, error
 }
 
 func (s *Store) Archive(ctx context.Context) (int, error) {
+	if !core.ActorFrom(ctx).Operator {
+		return 0, access.ErrDenied
+	}
 	const batch = 500
 	total := 0
 	for {

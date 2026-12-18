@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 
 const [origin, mode] = process.argv.slice(2)
 assert.equal(origin, 'http://web', 'Use the isolated Compose network from Test-Demo.ps1')
-assert.ok(mode === 'regression' || mode === 'load')
+assert.ok(['login', 'regression', 'load'].includes(mode))
 const base = origin + '/api/v1'
 const modelCode = 'gpt-demo-mini'
 const seedKey = number => 'taraz-phase2-fixture:' + number
+const operatorPassword = readFileSync('/run/secrets/demo_operator_password', 'utf8').trim()
+assert.ok(operatorPassword.length > 0, 'Demo operator password file is empty')
 
 async function call(path, { method = 'GET', body, cookie, headers = {}, status = 200, binary = false } = {}) {
   const start = performance.now()
@@ -31,7 +34,7 @@ async function signIn() {
   const result = await call('/sessions', {
     method: 'POST', status: 201,
     body: { email: process.env.DEMO_OPERATOR_EMAIL || 'demo@taraz.test',
-      password: process.env.DEMO_OPERATOR_PASSWORD },
+      password: operatorPassword },
   })
   const cookie = result.headers.get('set-cookie')
   assert.ok(cookie?.includes('HttpOnly') && cookie.includes('SameSite=Strict'))
@@ -315,5 +318,9 @@ async function load() {
 }
 
 console.log(JSON.stringify({ node: process.version, mode, startedAtUtc: new Date().toISOString() }))
-await (mode === 'regression' ? regression() : load())
+if (mode === 'login') {
+  evidence('demo-operator-login', 'HTTP 201 and a session cookie')
+} else {
+  await (mode === 'regression' ? regression() : load())
+}
 await call('/sessions/current', { cookie, method: 'DELETE', status: 204 })

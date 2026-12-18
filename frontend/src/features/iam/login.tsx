@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Activity, Eye, EyeOff, KeyRound, LayoutDashboard, LoaderCircle, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, Eye, EyeOff, FolderKanban, KeyRound, LoaderCircle, ReceiptText, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SignInInput } from '@/api/contract'
@@ -7,30 +7,37 @@ import { ApiRequestError } from '@/api/http'
 import { Brand } from '@/shared/ui/brand'
 import { Button } from '@/shared/ui/button'
 
-const chartBars = [24, 38, 32, 53, 38, 65, 46, 75, 61, 89, 72, 81, 97, 82]
-
 function LoginPreview() {
   return (
-    <aside className="login-preview" aria-label="نمونهٔ گزارش مصرف">
+    <aside className="login-preview" aria-label="پیش‌نمایش صورت‌حساب مصرف">
       <div className="preview-content">
-        <span className="preview-feature"><Activity size={18} aria-hidden /> پایش مصرف و سهمیه</span>
-        <h2>مصرف مدل‌ها را<br />از یک پنل مدیریت کن.</h2>
-        <div className="preview-usage">
-          <div className="preview-usage-header">
-            <span>مصرف ماهانهٔ پروژه</span>
-            <span dir="ltr">۷ روز اخیر</span>
+        <h2>مدیریت مصرف و اعتبار API</h2>
+        <p>درخواست، سهمیه و هزینهٔ هر پروژه در یک کنسول.</p>
+        <div className="preview-console">
+          <div className="preview-console-head">
+            <span><ReceiptText size={18} aria-hidden /> نمونهٔ رسید آزمایشی</span>
+            <span className="status-badge status-success">ثبت‌شده</span>
           </div>
-          <div className="preview-usage-total">۸۵۰ <small>تومان</small></div>
-          <div className="preview-bars" aria-hidden>
-            {chartBars.map((height, index) => <span key={index} style={{ height: height + '%' }} />)}
+          <div className="preview-model">
+            <span className="row-symbol"><FolderKanban size={20} aria-hidden /></span>
+            <div><strong><bdi dir="ltr">gpt-demo-mini</bdi></strong><small>پروژهٔ آوند</small></div>
           </div>
-          <div className="preview-usage-footer"><span>بودجهٔ پروژه</span><strong>۸۵٪ مصرف‌شده</strong></div>
-          <div className="preview-track" role="progressbar" aria-label="درصد مصرف بودجهٔ نمونه" aria-valuenow={85} />
+          <dl className="preview-metering">
+            <div><dt>توکن ورودی</dt><dd>۱٬۵۰۰</dd><small>تعرفهٔ ۱۰۰ تومان / ۱٬۰۰۰</small></div>
+            <div><dt>توکن خروجی</dt><dd>۲۵۰</dd><small>تعرفهٔ ۴۰۰ تومان / ۱٬۰۰۰</small></div>
+          </dl>
+          <div className="preview-balance">
+            <div><span>برداشت از کیف پول</span><strong>۲۵۰ <small>تومان</small></strong></div>
+            <div><span>مانده پس از برداشت</span><strong>۴٬۷۵۰ <small>تومان</small></strong></div>
+          </div>
+          <div className="preview-console-foot"><CheckCircle2 size={16} aria-hidden /> هزینهٔ ثبت‌شده در دفتر اعتبار</div>
         </div>
-        <div className="preview-transaction">
-          <span className="preview-transaction-icon"><ShieldCheck size={21} aria-hidden /></span>
-          <span><strong>درخواست ثبت شد</strong><small>برداشت از کیف پول</small></span>
-          <b>۲۵۰ تومان</b>
+        <div className="preview-flow" aria-label="مسیر پردازش درخواست">
+          <div><KeyRound size={18} aria-hidden /> کلید پروژه</div>
+          <ChevronLeft size={16} aria-hidden />
+          <div><ShieldCheck size={18} aria-hidden /> کنترل سهمیه</div>
+          <ChevronLeft size={16} aria-hidden />
+          <div><ReceiptText size={18} aria-hidden /> ثبت هزینه</div>
         </div>
       </div>
     </aside>
@@ -63,9 +70,8 @@ export function LoginPage({ onSignIn, appearance }: { onSignIn: (input: SignInIn
       <section className="login-main" aria-labelledby="login-heading">
         <div className="login-top"><Brand />{appearance}</div>
         <div className="login-body">
-          <span className="login-emblem"><KeyRound size={25} aria-hidden /></span>
           <h1 id="login-heading">ورود به پنل</h1>
-          <p className="login-description">برای مشاهدهٔ مصرف، بودجه و درخواست‌های API وارد شوید.</p>
+          <p className="login-description">برای مدیریت پروژه‌ها و مصرف مدل‌ها وارد حساب خود شوید.</p>
           <form className="login-form" onSubmit={submit} aria-describedby={error ? 'login-error' : undefined}>
             <label htmlFor="email">ایمیل</label>
             <input id="email" dir="ltr" name="email" type="email" autoComplete="username" value={email} placeholder="name@example.com" required
@@ -85,11 +91,11 @@ export function LoginPage({ onSignIn, appearance }: { onSignIn: (input: SignInIn
               {busy ? 'در حال ورود…' : 'ورود به داشبورد'}
             </Button>
           </form>
-          <button className="demo-fill" onClick={() => { setEmail('demo@taraz.test'); setError('') }}
-            type="button" disabled={busy}>
-            <LayoutDashboard size={19} aria-hidden />
-            <span><strong>ایمیل حساب آزمایشی</strong><small>رمز محلی دمو را از فایل راه‌اندازی بردارید.</small></span>
-          </button>
+          <div className="demo-access">
+            <div><strong>حساب آزمایشی</strong><small>رمز محلی دمو را از فایل راه‌اندازی بردارید.</small></div>
+            <Button className="demo-fill" variant="outline" type="button" disabled={busy}
+              onClick={() => { setEmail('demo@taraz.test'); setError('') }}>درج ایمیل</Button>
+          </div>
         </div>
         <p className="login-footer"><ShieldCheck size={16} aria-hidden /> محیط آزمایشی با دادهٔ نمونه</p>
       </section>

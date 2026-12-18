@@ -17,6 +17,8 @@ func TestModuleDependencies(t *testing.T) {
 		"core":   {},
 		"org":    {"core": true},
 		"iam":    {"core": true, "org": true},
+		"access": {"core": true, "iam": true},
+		"audit":  {"core": true},
 		"meter":  {"core": true},
 		"price":  {"core": true},
 		"funds":  {"core": true, "meter": true, "price": true},

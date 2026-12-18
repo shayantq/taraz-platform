@@ -1,18 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getDemoMetadata, getDemoUsageHistory } from '@/api/http'
+import type { OperatorSession } from '@/api/contract'
+import { panelQueryKey, sessionIdentity } from '@/api/permissions'
 
-export const panelQueryKey = ['demo-panel'] as const
+export { panelQueryKey } from '@/api/permissions'
 const emptyHistory = { logs: [], archive: [] }
 
-export function usePanelData(operatorId: string, needsHistory: boolean) {
+export function usePanelData(session: OperatorSession, needsHistory: boolean, enabled: boolean) {
   const query = useQueryClient()
-  const metadataKey = [...panelQueryKey, operatorId, 'metadata'] as const
-  const historyKey = [...panelQueryKey, operatorId, 'history'] as const
-  const metadata = useQuery({ queryKey: metadataKey, queryFn: ({ signal }) => getDemoMetadata(signal) })
+  const identity = sessionIdentity(session)
+  const scope = session.scope?.orgId
+  const metadataKey = [...panelQueryKey, identity, 'metadata'] as const
+  const historyKey = [...panelQueryKey, identity, 'history'] as const
+  const metadata = useQuery({ queryKey: metadataKey, queryFn: ({ signal }) => getDemoMetadata(signal, scope), enabled })
   const history = useQuery({
     queryKey: historyKey,
-    queryFn: ({ signal }) => getDemoUsageHistory(signal),
-    enabled: needsHistory,
+    queryFn: ({ signal }) => getDemoUsageHistory(signal, scope),
+    enabled: enabled && needsHistory,
   })
   const historyData = needsHistory ? history.data : emptyHistory
   const state = metadata.data && historyData ? { ...metadata.data, ...historyData } : undefined

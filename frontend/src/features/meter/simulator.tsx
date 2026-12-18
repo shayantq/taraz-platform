@@ -1,15 +1,17 @@
 import { Activity, FlaskConical, ReceiptText, RotateCcw } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { sampleSecret } from '@/api/demo-fixtures'
 import { ApiRequestError } from '@/api/http'
 import { costs } from '@/api/seed'
 import type { AlertKind, BillingApi, DemoSnapshot, RequestErrorCode, SimulationInput, SimulationResult } from '@/api/types'
+import type { OperatorSession } from '@/api/contract'
 import { money, n, parseAmount, pct, rate } from '@/lib/format'
 import { Button } from '@/shared/ui/button'
+import { Badge, EmptyState, Heading } from '@/shared/ui/management'
 
-type Props = { api: BillingApi; state: DemoSnapshot; refresh: () => Promise<void> }
+type Props = { api: BillingApi; state: DemoSnapshot; refresh: () => Promise<void>; session?: OperatorSession }
 
 const errors: Record<RequestErrorCode, string> = {
   INVALID_INPUT: 'مقادیر درخواست معتبر نیستند.',
@@ -83,21 +85,22 @@ function Receipt({ result, state, sampleKey }: { result: SimulationResult; state
   const project = state.projects.find(item => item.id === log.projectId)
 
   return (
-    <div role="status">
-      <div className="inline-actions">
-        <span className={'status-badge ' + (result.kind === 'charged' ? 'status-success' : 'status-error')}>
-          {result.kind === 'charged' ? 'پردازش موفق' : 'خطای مدل'} <bdi>{n(log.status)}</bdi>
-        </span>
-        {result.replayed && <span className="pill">بازیابی رسید قبلی</span>}
+    <div className="receipt-content">
+      <div className="receipt-summary" role="status">
+        <div><Badge active={result.kind === 'charged'}>{result.kind === 'charged' ? 'پردازش موفق' : 'خطای مدل'} <bdi>{n(log.status)}</bdi></Badge>
+          {result.replayed && <span className="pill">بازیابی رسید قبلی</span>}
+        </div>
+        <span>برداشت نهایی</span><strong>{money(log.charged, true)} <small>تومان</small></strong>
       </div>
       <dl className="request-details">
         <div><dt>شناسهٔ درخواست</dt><dd><bdi dir="ltr">{result.requestId}</bdi></dd></div>
         <div><dt>شناسهٔ لاگ</dt><dd><bdi dir="ltr">{log.id}</bdi></dd></div>
-        <div><dt>توکن ورودی / خروجی</dt><dd>{n(log.input)} / {n(log.output)}</dd></div>
-        <div><dt>نرخ ورودی / خروجی</dt><dd>{rate(log.inputRate)} / {rate(log.outputRate)} تومان برای ۱٬۰۰۰ توکن</dd></div>
+        <div><dt>توکن ورودی</dt><dd>{n(log.input)}</dd></div>
+        <div><dt>توکن خروجی</dt><dd>{n(log.output)}</dd></div>
+        <div><dt>تعرفهٔ ورودی / ۱٬۰۰۰ توکن</dt><dd>{rate(log.inputRate)} تومان</dd></div>
+        <div><dt>تعرفهٔ خروجی / ۱٬۰۰۰ توکن</dt><dd>{rate(log.outputRate)} تومان</dd></div>
         <div><dt>زمان پاسخ</dt><dd>{n(log.latency)} میلی‌ثانیه</dd></div>
         <div><dt>هزینهٔ محاسبه‌شده</dt><dd>{rate(log.calculated)} تومان</dd></div>
-        <div><dt>برداشت نهایی</dt><dd>{money(log.charged, true)} تومان</dd></div>
         <div><dt>کیف پول قبل از درخواست</dt><dd>{money(result.walletBefore, true)} تومان</dd></div>
         <div><dt>کیف پول پس از درخواست</dt><dd>{money(result.walletAfter, true)} تومان</dd></div>
         <div><dt>ماندهٔ بودجهٔ پروژه</dt><dd>{money(result.projectRemaining, true)} تومان</dd></div>
@@ -120,7 +123,9 @@ export function SimulatorPage({ api, state, refresh }: Props) {
   const [keyKind, setKeyKind] = useState<SimulationInput['key']['kind']>(defaultKey ? 'sample' : 'raw')
   const [sampleKey, setSampleKey] = useState(defaultKey)
   const [rawKey, setRawKey] = useState('')
-  const [modelId, setModelId] = useState(defaultModel)
+  const [params] = useSearchParams()
+  const requestedModel = state.models.find(item => item.id === params.get('model') && !item.deprecated)?.id
+  const [modelId, setModelId] = useState(requestedModel ?? defaultModel)
   const [input, setInput] = useState('2400')
   const [output, setOutput] = useState('600')
   const [latency, setLatency] = useState('420')
@@ -212,72 +217,86 @@ export function SimulatorPage({ api, state, refresh }: Props) {
 
   return (
     <>
-      <div className="module-heading">
-        <div><h1>شبیه‌ساز درخواست</h1><p>پردازش، سهمیه و صورت‌حساب یک درخواست آزمایشی را بررسی کنید.</p></div>
-      </div>
-      <div className="module-grid">
-        <section className="module-card" aria-labelledby="simulator-input">
-          <div className="panel-head"><h2 id="simulator-input">ورودی درخواست</h2><FlaskConical size={21} aria-hidden /></div>
+      <Heading title="شبیه‌ساز درخواست" description="مصرف، سهمیه و رسید یک درخواست آزمایشی را بررسی کنید.">
+        <span className="environment-label"><span aria-hidden /> اجرای آزمایشی</span>
+      </Heading>
+      <div className="playground-grid">
+        <section className="playground-panel" aria-labelledby="simulator-input">
+          <div className="panel-head"><div className="section-title"><FlaskConical size={20} aria-hidden /><h2 id="simulator-input">ورودی درخواست</h2></div></div>
           <form onSubmit={submit} noValidate>
-            <fieldset className="form-grid" disabled={busy || pending !== null}>
-              <label className="field">سناریوی آماده
-                <select value={scenario} onChange={event => loadScenario(event.target.value as keyof typeof scenarios)}>
-                  {Object.entries(scenarios).map(([name, value]) => <option key={name} value={name}>{value.label}</option>)}
-                </select>
-              </label>
-              <label className="field">نوع کلید
-                <select value={keyKind} onChange={event => setKeyKind(event.target.value as SimulationInput['key']['kind'])}>
-                  <option value="sample" disabled={samples.length === 0}>کلید نمونه</option><option value="raw">کلید صادرشده</option>
-                </select>
-              </label>
-              {keyKind === 'sample' ? (
-                <label className="field">کلید نمونه
-                  <select value={sampleKey} onChange={event => setSampleKey(event.target.value)}>
-                    {!samples.some(key => key.id === sampleKey) && <option value={sampleKey}>کلید نمونه در دسترس نیست</option>}
-                    {samples.map(key => <option key={key.id} value={key.id}>{key.name} · {state.projects.find(project => project.id === key.projectId)?.name}</option>)}
+            <fieldset className="playground-fields" disabled={busy || pending !== null}>
+              <legend className="sr-only">پیکربندی درخواست آزمایشی</legend>
+              <div className="scenario-bar">
+                <label className="field"><span>سناریوی آماده</span>
+                  <select value={scenario} onChange={event => loadScenario(event.target.value as keyof typeof scenarios)}>
+                    {Object.entries(scenarios).map(([name, value]) => <option key={name} value={name}>{value.label}</option>)}
                   </select>
                 </label>
-              ) : (
-                <label className="field">مقدار کلید صادرشده
-                  <input dir="ltr" type="password" autoComplete="off" spellCheck={false} required value={rawKey} onChange={event => setRawKey(event.target.value)} />
+              </div>
+              <div className="form-section">
+                <h3>مدل و دسترسی</h3>
+                <div className="form-grid">
+                  <label className="field"><span>مدل</span>
+                    <select value={modelId} onChange={event => setModelId(event.target.value)}>
+                      {!model && <option value="">مدل را انتخاب کنید</option>}
+                      {state.models.filter(item => !item.deprecated || item.id === modelId).map(item => <option key={item.id} value={item.id} disabled={item.deprecated}>{item.name}{item.deprecated ? ' · غیرفعال' : ''}</option>)}
+                    </select>
+                  </label>
+                  <label className="field"><span>نوع کلید</span>
+                    <select value={keyKind} onChange={event => setKeyKind(event.target.value as SimulationInput['key']['kind'])}>
+                      <option value="sample" disabled={samples.length === 0}>کلید نمونه</option><option value="raw">کلید صادرشده</option>
+                    </select>
+                  </label>
+                  {keyKind === 'sample' ? (
+                    <label className="field field-wide"><span>کلید نمونه</span>
+                      <select value={sampleKey} onChange={event => setSampleKey(event.target.value)}>
+                        {!samples.some(key => key.id === sampleKey) && <option value={sampleKey}>کلید نمونه در دسترس نیست</option>}
+                        {samples.map(key => <option key={key.id} value={key.id}>{key.name} · {state.projects.find(project => project.id === key.projectId)?.name}</option>)}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="field field-wide"><span>مقدار کلید صادرشده</span>
+                      <input className="technical" dir="ltr" type="password" autoComplete="off" spellCheck={false} required value={rawKey} onChange={event => setRawKey(event.target.value)} />
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div className="form-section">
+                <h3>مصرف و پاسخ مدل</h3>
+                <div className="form-grid">
+                  <label className="field"><span>توکن ورودی</span>
+                    <input inputMode="numeric" dir="ltr" required value={input} onChange={event => setInput(event.target.value)} />
+                  </label>
+                  <label className="field"><span>توکن خروجی</span>
+                    <input inputMode="numeric" dir="ltr" required value={output} onChange={event => setOutput(event.target.value)} />
+                  </label>
+                  <label className="field"><span>زمان پاسخ (میلی‌ثانیه)</span>
+                    <input inputMode="numeric" dir="ltr" required value={latency} onChange={event => setLatency(event.target.value)} />
+                  </label>
+                  <label className="field"><span>پاسخ مدل</span>
+                    <select value={providerStatus} onChange={event => setProviderStatus(Number(event.target.value) as SimulationInput['providerStatus'])}>
+                      <option value={200}>۲۰۰ · موفق</option><option value={429}>۴۲۹ · محدودیت نرخ مدل</option><option value={500}>۵۰۰ · خطای مدل</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="checkbox-row">
+                  <input type="checkbox" checked={loseResponse} onChange={event => setLoseResponse(event.target.checked)} />
+                  شبیه‌سازی قطع پاسخ پس از ثبت
                 </label>
-              )}
-              <label className="field">مدل
-                <select value={modelId} onChange={event => setModelId(event.target.value)}>
-                  {!model && <option value="">مدل را انتخاب کنید</option>}
-                  {state.models.filter(item => !item.deprecated || item.id === modelId).map(item => <option key={item.id} value={item.id} disabled={item.deprecated}>{item.name}{item.deprecated ? ' · غیرفعال' : ''}</option>)}
-                </select>
-              </label>
-              <label className="field">توکن ورودی
-                <input inputMode="numeric" dir="ltr" required value={input} onChange={event => setInput(event.target.value)} />
-              </label>
-              <label className="field">توکن خروجی
-                <input inputMode="numeric" dir="ltr" required value={output} onChange={event => setOutput(event.target.value)} />
-              </label>
-              <label className="field">زمان پاسخ (میلی‌ثانیه)
-                <input inputMode="numeric" dir="ltr" required value={latency} onChange={event => setLatency(event.target.value)} />
-              </label>
-              <label className="field">پاسخ مدل
-                <select value={providerStatus} onChange={event => setProviderStatus(Number(event.target.value) as SimulationInput['providerStatus'])}>
-                  <option value={200}>۲۰۰ · موفق</option><option value={429}>۴۲۹ · محدودیت نرخ مدل</option><option value={500}>۵۰۰ · خطای مدل</option>
-                </select>
-              </label>
-              <label className="inline-actions">
-                <input type="checkbox" checked={loseResponse} onChange={event => setLoseResponse(event.target.checked)} />
-                شبیه‌سازی قطع پاسخ پس از ثبت
-              </label>
+              </div>
             </fieldset>
-            <div className="inline-actions">
+            <div className="playground-submit">
+              {model && <div className="estimate-summary">
+                {estimate && <div><span>برداشت برآوردی در صورت پذیرش</span><strong>{money(estimate.charged, true)} <small>تومان</small></strong></div>}
+                <p>ورودی {rate(model.inputRate)} · خروجی {rate(model.outputRate)} تومان / ۱٬۰۰۰ توکن</p>
+              </div>}
               <Button type="submit" disabled={busy || pending !== null}><Activity size={17} aria-hidden />{busy ? 'در حال بررسی…' : 'اجرای درخواست جدید'}</Button>
             </div>
           </form>
-          {model && <div className="notice">
-            <p>نرخ ورودی {rate(model.inputRate)} و خروجی {rate(model.outputRate)} تومان برای ۱٬۰۰۰ توکن</p>
-            {estimate && <p>برداشت برآوردی در صورت پذیرش <strong>{money(estimate.charged, true)} تومان</strong></p>}
-          </div>}
         </section>
-        <section className="module-card" aria-labelledby="simulator-receipt" aria-busy={busy}>
-          <div className="panel-head"><h2 id="simulator-receipt">رسید درخواست</h2><ReceiptText size={21} aria-hidden /></div>
+        <section className="playground-panel playground-result" aria-labelledby="simulator-receipt" aria-busy={busy}>
+          <div className="panel-head"><div className="section-title"><ReceiptText size={20} aria-hidden /><h2 id="simulator-receipt">رسید درخواست</h2></div></div>
+          <div className="playground-result-body">
           {error && <p className="notice notice-error" role="alert">{error}</p>}
           {pending && (
             <div className="notice">
@@ -288,7 +307,8 @@ export function SimulatorPage({ api, state, refresh }: Props) {
               </div>
             </div>
           )}
-          {result ? <Receipt result={result} state={state} sampleKey={resultKey} /> : !pending && !error && <p className="empty-state">{busy ? 'در حال دریافت رسید…' : 'رسید پس از اجرای درخواست نمایش داده می‌شود.'}</p>}
+          {result ? <Receipt result={result} state={state} sampleKey={resultKey} /> : !pending && !error && <EmptyState>{busy ? 'در حال دریافت رسید…' : 'مدل و کلید را انتخاب کنید و درخواست آزمایشی را اجرا کنید تا رسید اینجا نمایش داده شود.'}</EmptyState>}
+          </div>
         </section>
       </div>
     </>

@@ -8,7 +8,7 @@ if [[ ! "$TarazAppPassword" =~ ^Tz7![A-Za-z0-9+/=]{32,80}$ ]]; then
     exit 1
 fi
 
-sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -S tcp:db,1433 -U sa -C -b -f 65001)
+sqlcmd=(/opt/mssql-tools18/bin/sqlcmd -S tcp:db,1433 -U sa -C -I -b -f 65001)
 "${sqlcmd[@]}" -l 15 -d master -Q "IF DB_ID(N'TarazDemo') IS NULL THROW 52100, 'Create TarazDemo and install phases 2 through 4 first.', 1;"
 
 # Accepting connections to master does not guarantee the user database has finished recovery.
@@ -28,4 +28,7 @@ sqlcmd+=(-l 15)
 "${sqlcmd[@]}" -d TarazDemo -i /sql/phase-3/03-credit-and-key-procedures.sql
 "${sqlcmd[@]}" -d TarazDemo -i /sql/phase-6/01-api-access.sql
 "${sqlcmd[@]}" -d TarazDemo -i /sql/nextgen/01-module-contracts.sql
+"${sqlcmd[@]}" -d TarazDemo -i /sql/nextgen/02-platform-foundation.sql
+"${sqlcmd[@]}" -d TarazDemo -i /sql/nextgen/03-financial-core.sql
+"${sqlcmd[@]}" -d TarazDemo -i /sql/nextgen/04-infrastructure.sql
 "${sqlcmd[@]}" -d master -i /sql/phase-6/02-api-login.sql

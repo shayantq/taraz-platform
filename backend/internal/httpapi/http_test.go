@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,7 +55,7 @@ func TestSessionAndMutationOrigin(t *testing.T) {
 
 func TestSimulatorValidationBeforeSQL(t *testing.T) {
 	a := &api{Dependencies: Dependencies{Sessions: iam.NewDemoSessions("demo@taraz.test", "local-test-password"), Zone: time.UTC}}
-	token, _, err := a.Sessions.Authenticate("demo@taraz.test", "local-test-password", time.Now())
+	token, _, err := a.Sessions.AuthenticateRequest(context.Background(), "demo@taraz.test", "local-test-password", "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

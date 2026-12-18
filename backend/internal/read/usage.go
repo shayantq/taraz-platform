@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"taraz/demo/internal/access"
 	"taraz/demo/internal/core"
 )
 
@@ -141,6 +142,16 @@ func ParseFilter(q url.Values, now time.Time, zone *time.Location) (Filter, erro
 func (s *Store) Usage(ctx context.Context, filter Filter, take int) ([]UsageRow, error) {
 	conditions := []string{"h.RequestedAt < CONVERT(datetime2(3), @to)"}
 	args := []any{sql.Named("to", filter.to), sql.Named("take", take)}
+	actor := core.ActorFrom(ctx)
+	if !actor.Operator && filter.org != 0 && filter.org != actor.OrgID {
+		return nil, access.ErrDenied
+	}
+	predicate, scopeArgs, err := access.OrgPredicate(actor, "p.OrgID", access.WorkspaceRead)
+	if err != nil {
+		return nil, err
+	}
+	conditions = append(conditions, predicate)
+	args = append(args, scopeArgs...)
 	add := func(condition, name string, value any) {
 		conditions = append(conditions, condition)
 		args = append(args, sql.Named(name, value))
@@ -193,7 +204,12 @@ func reportStart(filter Filter) time.Time {
 }
 
 func (s *Store) UsageByID(ctx context.Context, id int64) (UsageRow, error) {
-	rows, err := s.loadUsage(ctx, " WHERE h.UsageLogID=@id", sql.Named("take", 1), sql.Named("id", id))
+	predicate, scopeArgs, err := access.OrgPredicate(core.ActorFrom(ctx), "p.OrgID", access.WorkspaceRead)
+	if err != nil {
+		return UsageRow{}, err
+	}
+	args := append([]any{sql.Named("take", 1), sql.Named("id", id)}, scopeArgs...)
+	rows, err := s.loadUsage(ctx, " WHERE h.UsageLogID=@id AND "+predicate, args...)
 	if err != nil {
 		return UsageRow{}, err
 	}
@@ -204,9 +220,22 @@ func (s *Store) UsageByID(ctx context.Context, id int64) (UsageRow, error) {
 }
 
 func (s *Store) ProjectUsage(ctx context.Context, project int64, filter Filter) (json.RawMessage, error) {
+	actor := core.ActorFrom(ctx)
+	if !actor.Operator {
+		if filter.org != 0 && filter.org != actor.OrgID {
+			return nil, access.ErrDenied
+		}
+		if (filter.project != 0 && filter.project != project) || filter.status != 0 || filter.source != "" || filter.query != "" || filter.request != "" || filter.cursorID != 0 {
+			return nil, core.ErrInvalidInput
+		}
+	}
+	predicate, scopeArgs, err := access.OrgPredicate(actor, "p.OrgID", access.WorkspaceRead)
+	if err != nil {
+		return nil, err
+	}
 	var found int
-	if err := s.db.QueryRowContext(ctx, "SELECT ProjectID FROM org.Projects WHERE ProjectID=@project",
-		sql.Named("project", project)).Scan(&found); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT ProjectID FROM org.Projects p WHERE ProjectID=@project AND "+predicate,
+		append([]any{sql.Named("project", project)}, scopeArgs...)...).Scan(&found); err != nil {
 		return nil, err
 	}
 	return s.readJSON(ctx, `SELECT CONVERT(varchar(20), ModelID) AS modelId, ModelCode AS modelCode,
@@ -214,6 +243,7 @@ func (s *Store) ProjectUsage(ctx context.Context, project int64, filter Filter) 
 		CONVERT(varchar(48), TotalCalculatedCost) AS calculatedCost, CONVERT(varchar(48), TotalChargedCost) AS chargedCost,
 		AvgLatencyMs AS averageLatencyMs, FailedRequests AS failedRequests
 		FROM [read].ProjectUsage(@project, CONVERT(datetime2(3), @from), CONVERT(datetime2(3), @to))
-		ORDER BY TotalChargedCost DESC, ModelID`, sql.Named("project", project),
-		sql.Named("from", reportStart(filter)), sql.Named("to", filter.to))
+		WHERE EXISTS (SELECT 1 FROM org.Projects p WHERE p.ProjectID=@project AND `+predicate+`)
+		ORDER BY TotalChargedCost DESC, ModelID`, append([]any{sql.Named("project", project),
+		sql.Named("from", reportStart(filter)), sql.Named("to", filter.to)}, scopeArgs...)...)
 }

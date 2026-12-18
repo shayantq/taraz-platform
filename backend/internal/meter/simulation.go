@@ -25,14 +25,19 @@ func validNumber(value *int, limit int) bool {
 	return value != nil && *value >= 0 && *value <= limit
 }
 
+func ValidateTokens(model string, prompt, completion *int) (Simulation, error) {
+	if !modelCode.MatchString(model) || !validNumber(prompt, 1_000_000) || !validNumber(completion, 1_000_000) {
+		return Simulation{}, core.ErrInvalidInput
+	}
+	return Simulation{ModelCode: model, PromptTokens: *prompt, CompletionTokens: *completion}, nil
+}
+
 func (input SimulationInput) Validate() (Simulation, error) {
-	if !modelCode.MatchString(input.ModelCode) || !validNumber(input.PromptTokens, 1_000_000) ||
-		!validNumber(input.CompletionTokens, 1_000_000) || !validNumber(input.LatencyMs, 120_000) ||
+	usage, err := ValidateTokens(input.ModelCode, input.PromptTokens, input.CompletionTokens)
+	if err != nil || !validNumber(input.LatencyMs, 120_000) ||
 		input.SimulatedStatus == nil || (*input.SimulatedStatus != 200 && (*input.SimulatedStatus < 400 || *input.SimulatedStatus > 599)) {
 		return Simulation{}, core.ErrInvalidInput
 	}
-	return Simulation{
-		ModelCode: input.ModelCode, PromptTokens: *input.PromptTokens, CompletionTokens: *input.CompletionTokens,
-		LatencyMs: *input.LatencyMs, Status: *input.SimulatedStatus,
-	}, nil
+	usage.LatencyMs, usage.Status = *input.LatencyMs, *input.SimulatedStatus
+	return usage, nil
 }

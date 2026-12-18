@@ -48,7 +48,7 @@ export function getPreviewOverview(state: DemoSnapshot, organizationId: string, 
       return {
         id: log.id, requestId: log.requestId,
         modelName: model?.name ?? 'مدل نامشخص', modelCode: model?.code ?? '—',
-        projectName: project?.name ?? 'پروژهٔ نامشخص', keyPrefix: key?.prefix ?? '—',
+        projectName: project?.name ?? 'پروژهٔ نامشخص', keyPrefix: log.keyPrefix ?? key?.prefix ?? '—',
         promptTokens: log.input, completionTokens: log.output, latencyMs: log.latency, statusCode: log.status,
         inputRate: decimal(log.inputRate, 4), outputRate: decimal(log.outputRate, 4),
         calculatedCost: decimal(log.calculated, 4), chargedCost: decimal(log.charged), requestedAt: log.requestedAt,

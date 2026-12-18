@@ -1,15 +1,17 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { Activity, Building2, CalendarDays, ChartNoAxesCombined, ChevronDown, FileText, FlaskConical, FolderKanban, Gauge, Wallet, X } from 'lucide-react'
+import { Activity, Building2, CalendarDays, ChartNoAxesCombined, ChevronDown, Cpu, FileText, FlaskConical, FolderKanban, Gauge, Wallet, X } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import type { DashboardOverview, DashboardPeriod, UsageEntry } from '@/api/contract'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import type { DashboardOverview, DashboardPeriod, UsageEntry, OperatorSession } from '@/api/contract'
+import { hasPermission, isOperator } from '@/api/permissions'
 import { getPreviewOverview } from '@/api/preview'
 import { MAIN_ORG } from '@/api/seed'
 import type { DemoSnapshot } from '@/api/types'
 import { compact, date, monthLabel, n, time } from '@/lib/format'
 import { Button } from '@/shared/ui/button'
+import { Badge, EmptyState, Identity } from '@/shared/ui/management'
 
 const localDay = new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', timeZone: 'Asia/Tehran' })
 const dayLabel = (value: string) => localDay.format(new Date(value + 'T12:00:00Z'))
@@ -47,27 +49,24 @@ function SpendingChart({ overview, onPeriodChange }: { overview: DashboardOvervi
           <button type="button" aria-pressed={overview.days === 30} onClick={() => onPeriodChange(30)}>۳۰ روز</button>
         </div>
       </div>
-      <div className="chart-summary"><span className="chart-legend" /> جمع برداشت این بازه <strong><Currency value={overview.periodChargedCost} /></strong></div>
+      <div className="chart-summary">
+        <div><span>جمع برداشت این بازه</span><strong><Currency value={overview.periodChargedCost} /></strong></div>
+        <span className="chart-key"><span className="chart-legend" /> هزینهٔ ثبت‌شده</span>
+      </div>
       {overview.requestCount === 0 ? <div className="chart-empty"><Activity size={30} aria-hidden /><p>در این بازه درخواستی ثبت نشده است.</p></div> : (
         <div className="chart-canvas" dir="ltr">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <AreaChart data={chart} margin={{ top: 10, right: 12, left: 0, bottom: 4 }} accessibilityLayer>
-              <defs>
-                <linearGradient id="usage-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--iris)" stopOpacity={0.24} />
-                  <stop offset="100%" stopColor="var(--iris)" stopOpacity={0.015} />
-                </linearGradient>
-              </defs>
+            <BarChart data={chart} margin={{ top: 10, right: 12, left: 0, bottom: 4 }} accessibilityLayer>
               <CartesianGrid stroke="var(--line)" strokeDasharray="3 4" vertical={false} />
               <XAxis dataKey="day" tickFormatter={dayLabel} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickMargin={12} tickLine={false} axisLine={false} minTickGap={18} />
               <YAxis width={58} tickFormatter={compact} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickLine={false} axisLine={false} />
               <Tooltip
-                contentStyle={{ direction: 'rtl', borderRadius: 11, backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', boxShadow: '0 12px 36px rgba(25,37,69,.09)' }}
+                contentStyle={{ direction: 'rtl', borderRadius: 8, backgroundColor: 'var(--raised)', color: 'var(--ink)', border: '1px solid var(--line)' }}
                 labelFormatter={value => dayLabel(String(value))}
                 formatter={(_value, _name, item) => [displayAmount(String(item.payload?.chargedCost ?? '0.00')) + ' تومان', 'برداشت']}
               />
-              <Area type="monotone" dataKey="amount" stroke="var(--iris)" strokeWidth={2.75} fill="url(#usage-fill)" isAnimationActive={false} activeDot={{ r: 5, stroke: 'var(--surface)', strokeWidth: 2 }} />
-            </AreaChart>
+              <Bar dataKey="amount" fill="var(--iris)" maxBarSize={44} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+            </BarChart>
           </ResponsiveContainer>
         </div>
       )}
@@ -85,26 +84,29 @@ function BudgetCard({ overview }: { overview: DashboardOverview }) {
   return (
     <section className="panel budget-panel" aria-labelledby="budget-title">
       <div className="panel-head"><div><h2 id="budget-title">سهمیهٔ ماهانه</h2><p>{monthLabel(overview.month)} · میلادی</p></div><Gauge size={21} aria-hidden /></div>
-      <div className="budget-gauge" style={{ background: 'conic-gradient(' + color + ' ' + progress + '%, var(--line) 0)' }}
-        role={cap > 0 ? 'progressbar' : undefined} aria-label={cap > 0 ? 'درصد مصرف بودجهٔ ماهانه' : undefined}
-        aria-valuenow={cap > 0 ? progress : undefined}>
-        <div>
+      <div className="budget-indicator">
+        <div className="budget-number">
           <strong>{cap > 0 ? n(consumed) + '٪' : '—'}</strong>
-          <span>{budget.budgetCap === null ? 'سقف تعیین نشده' : cap === 0 ? 'سقف صفر' : 'مصرف بودجه'}</span>
+          <span>{budget.budgetCap === null ? 'سقف تعیین نشده' : cap === 0 ? 'سقف صفر' : 'از سهمیه مصرف شده'}</span>
         </div>
+        {cap > 0 && <div className="budget-meter" role="progressbar" aria-label="درصد مصرف بودجهٔ ماهانه"
+          aria-valuenow={progress} aria-valuetext={n(consumed) + ' درصد مصرف‌شده'}>
+          <span style={{ width: progress + '%', backgroundColor: color }} />
+        </div>}
       </div>
       <dl className="budget-data">
+        <div><dt>مصرف ماه جاری</dt><dd><Currency value={budget.monthlySpend} /></dd></div>
         <div><dt>{overview.project ? 'سقف پروژه' : 'سقف سازمان'}</dt><dd>{budget.budgetCap === null ? 'بدون سقف' : <Currency value={budget.budgetCap} />}</dd></div>
-        <div><dt>ماندهٔ بودجه</dt><dd>{budget.remainingBudget === null ? '—' : <Currency value={budget.remainingBudget} />}</dd></div>
+        <div className="budget-remaining"><dt>ماندهٔ بودجه</dt><dd>{budget.remainingBudget === null ? '—' : <Currency value={budget.remainingBudget} />}</dd></div>
       </dl>
     </section>
   )
 }
 
 function Status({ code }: { code: number }) {
-  return <span className={'status-badge ' + (code === 200 ? 'status-success' : 'status-error')}>
+  return <Badge active={code === 200}>
     {code === 200 ? 'موفق' : 'خطای مدل'} <bdi>{n(code)}</bdi>
-  </span>
+  </Badge>
 }
 
 function RequestDetails({ request }: { request: UsageEntry }) {
@@ -113,23 +115,24 @@ function RequestDetails({ request }: { request: UsageEntry }) {
       <Dialog.Trigger asChild><Button variant="ghost" size="icon" aria-label={'جزئیات درخواست ' + request.requestId}><FileText size={19} aria-hidden /></Button></Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="dialog-content" dir="rtl">
+        <Dialog.Content className="dialog-content detail-dialog">
           <div className="dialog-head">
             <div><Dialog.Title>جزئیات درخواست</Dialog.Title><Dialog.Description><bdi dir="ltr">{request.requestId}</bdi></Dialog.Description></div>
             <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label="بستن جزئیات"><X size={20} aria-hidden /></Button></Dialog.Close>
           </div>
+          <div className="detail-summary"><Status code={request.statusCode} /><div><span>برداشت نهایی</span><strong><Currency value={request.chargedCost} precise /></strong></div></div>
           <dl className="request-details">
             <div><dt>شناسهٔ لاگ</dt><dd><bdi dir="ltr">{request.id}</bdi></dd></div>
             <div><dt>مدل</dt><dd><bdi dir="ltr">{request.modelCode}</bdi></dd></div>
             <div><dt>پروژه</dt><dd>{request.projectName}</dd></div>
             <div><dt>پیشوند کلید</dt><dd><bdi dir="ltr">{request.keyPrefix}</bdi></dd></div>
             <div><dt>وضعیت</dt><dd><Status code={request.statusCode} /></dd></div>
-            <div><dt>ورودی / خروجی</dt><dd>{n(request.promptTokens)} / {n(request.completionTokens)} توکن</dd></div>
+            <div><dt>توکن ورودی</dt><dd>{n(request.promptTokens)}</dd></div>
+            <div><dt>توکن خروجی</dt><dd>{n(request.completionTokens)}</dd></div>
             <div><dt>تعرفهٔ ورودی / ۱٬۰۰۰ توکن</dt><dd><Currency value={request.inputRate} precise /></dd></div>
             <div><dt>تعرفهٔ خروجی / ۱٬۰۰۰ توکن</dt><dd><Currency value={request.outputRate} precise /></dd></div>
             <div><dt>زمان پاسخ</dt><dd>{n(request.latencyMs)} میلی‌ثانیه</dd></div>
             <div><dt>هزینهٔ محاسبه‌شده</dt><dd><Currency value={request.calculatedCost} precise /></dd></div>
-            <div><dt>برداشت نهایی</dt><dd><Currency value={request.chargedCost} precise /></dd></div>
             <div><dt>زمان ثبت</dt><dd>{date(request.requestedAt)}، {time(request.requestedAt)}</dd></div>
           </dl>
           <div className="dialog-actions">
@@ -146,13 +149,15 @@ function RequestDetails({ request }: { request: UsageEntry }) {
 function RecentRequests({ overview }: { overview: DashboardOverview }) {
   return (
     <section id="requests" className="panel request-panel" aria-labelledby="requests-title">
-      <div className="panel-head"><div><h2 id="requests-title">آخرین درخواست‌ها</h2><p>{overview.project?.name ?? overview.organization.name} · {n(overview.days)} روز اخیر</p></div><FileText size={21} aria-hidden /></div>
-      {overview.recentRequests.length === 0 ? <div className="request-empty"><FileText size={25} aria-hidden /> درخواستی برای نمایش وجود ندارد.</div> : (
+      <div className="panel-head"><div><h2 id="requests-title">آخرین درخواست‌ها</h2><p>{overview.project?.name ?? overview.organization.name} · {n(overview.days)} روز اخیر</p></div>
+        <Button variant="outline" asChild><Link to={'/dashboard/monitoring?' + new URLSearchParams({ tab: 'history', org: overview.organization.id, period: overview.days === 7 ? 'week' : '30-days' })}>تاریخچهٔ سازمان</Link></Button>
+      </div>
+      {overview.recentRequests.length === 0 ? <EmptyState>درخواستی برای نمایش وجود ندارد.</EmptyState> : (
         <div className="table-scroll" role="region" aria-label="جدول آخرین درخواست‌ها" tabIndex={0}>
           <table>
             <thead><tr><th>مدل و پروژه</th><th>وضعیت</th><th>تعداد توکن</th><th>برداشت</th><th>زمان ثبت</th><th><span className="sr-only">جزئیات</span></th></tr></thead>
             <tbody>{overview.recentRequests.map(request => <tr key={request.id}>
-              <td><strong><bdi dir="ltr">{request.modelName}</bdi></strong><small>{request.projectName}</small></td>
+              <td><Identity icon={<Cpu size={17} />} title={<bdi dir="ltr">{request.modelName}</bdi>} secondary={request.projectName} /></td>
               <td><Status code={request.statusCode} /></td>
               <td>{n(request.promptTokens + request.completionTokens)}</td>
               <td><Currency value={request.chargedCost} /></td>
@@ -166,7 +171,7 @@ function RecentRequests({ overview }: { overview: DashboardOverview }) {
   )
 }
 
-export default function Dashboard({ state }: { state: DemoSnapshot }) {
+export default function Dashboard({ state, session }: { state: DemoSnapshot; session?: OperatorSession }) {
   const [params, setParams] = useSearchParams()
   const { hash } = useLocation()
   const preferred = params.get('org') ?? MAIN_ORG
@@ -200,9 +205,10 @@ export default function Dashboard({ state }: { state: DemoSnapshot }) {
           <h1>نمای کلی مصرف</h1>
           <p>اعتبار، سهمیه و درخواست‌های سازمان را مرور کنید.</p>
         </div>
-        <Button asChild><Link to="/dashboard/simulator"><FlaskConical size={18} aria-hidden /> شبیه‌سازی درخواست</Link></Button>
+        {isOperator(session) ? <Button asChild><Link to="/dashboard/simulator"><FlaskConical size={18} aria-hidden /> شبیه‌سازی درخواست</Link></Button> :
+          hasPermission(session, 'gateway.test') && <Button asChild><Link to="/dashboard/gateway-check"><FlaskConical size={18} aria-hidden /> بررسی دسترسی کلید</Link></Button>}
       </div>
-      <div className="overview-filters">
+      <div className="overview-filters scope-toolbar">
         <div className="org-picker">
           <label htmlFor="organization">سازمان</label>
           <div><Building2 size={18} aria-hidden />
@@ -223,6 +229,7 @@ export default function Dashboard({ state }: { state: DemoSnapshot }) {
             <ChevronDown aria-hidden size={17} />
           </div>
         </div>
+        {overview && <span className="scope-asof"><CalendarDays size={16} aria-hidden /> زمان محاسبه در مرورگر: {date(overview.asOf)}، {time(overview.asOf)}</span>}
       </div>
       {!overview ? <div className="panel report-state" role="status">
         برای مشاهدهٔ گزارش، یک سازمان ایجاد کنید.
@@ -230,7 +237,7 @@ export default function Dashboard({ state }: { state: DemoSnapshot }) {
         <>
           <div className="stat-grid">
             <Stat label="ماندهٔ کیف پول" value={<Currency value={overview.walletBalance} />} icon={<Wallet size={21} aria-hidden />}
-              note={'آخرین به‌روزرسانی ' + time(overview.asOf)} className="stat-wallet" />
+              note={overview.organization.name} className="stat-wallet" />
             <Stat label="هزینهٔ این ماه سازمان" value={<Currency value={overview.monthlySpend} />} icon={<ChartNoAxesCombined size={21} aria-hidden />}
               note={monthLabel(overview.month) + ' · میلادی'} />
             <Stat label="ماندهٔ بودجهٔ پروژه" value={overview.project ? <Currency value={overview.project.remainingBudget} /> : '—'}
@@ -243,7 +250,6 @@ export default function Dashboard({ state }: { state: DemoSnapshot }) {
             <BudgetCard overview={overview} />
           </div>
           <RecentRequests overview={overview} />
-          <p className="updated"><CalendarDays size={16} aria-hidden /> آخرین گزارش آزمایشی در {date(overview.asOf)}، {time(overview.asOf)}</p>
         </>
       )}
     </>

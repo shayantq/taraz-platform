@@ -25,13 +25,23 @@ services:
       api-init:
         condition: service_completed_successfully
     init: true
+    stop_grace_period: 65s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       SQLSERVER_ADDRESS: db:1433
       SQLSERVER_DATABASE: TarazDemo
       SQLSERVER_USER: taraz_app
       SQLSERVER_TRUST_CERTIFICATE: "true"
       DEMO_OPERATOR_EMAIL: ${DEMO_OPERATOR_EMAIL:-demo@taraz.test}
-      DEMO_OPERATOR_PASSWORD: ${DEMO_OPERATOR_PASSWORD:-}
+      DEMO_OPERATOR_PASSWORD_FILE: /run/secrets/demo_operator_password
+      TARAZ_HTTPS: ${TARAZ_HTTPS:-false}
+      TARAZ_DEMO_OPERATOR_ENABLED: ${TARAZ_DEMO_OPERATOR_ENABLED:-true}
     secrets:
       - db_app_password
       - demo_operator_password
@@ -109,7 +119,7 @@ secrets:
   db_app_password:
     file: ./.secrets/db-app.txt
   demo_operator_password:
-    file: ./.secrets/demo-operator.txt
+    file: ${DEMO_OPERATOR_PASSWORD_FILE:-./.secrets/demo-operator.txt}
 
 volumes:
   db-data:

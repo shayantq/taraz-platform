@@ -31,7 +31,10 @@ export interface ApiKey {
   expiresAt: string | null
   revoked: boolean
   createdAt: string
+  scopes?: KeyScope[]
 }
+
+export type KeyScope = 'gateway:invoke' | 'models:read'
 
 export interface Model {
   id: string
@@ -48,6 +51,7 @@ export interface UsageLog {
   id: string
   requestId: string
   keyId: string
+  keyPrefix?: string
   projectId: string
   orgId: string
   modelId: string
@@ -148,7 +152,7 @@ export interface DemoState extends Omit<DemoSnapshot, 'keys'> {
 
 export type OrgDraft = Pick<Organization, 'name' | 'email' | 'phone' | 'parentId' | 'budget' | 'status'>
 export type ProjectDraft = Pick<Project, 'name' | 'orgId' | 'budget' | 'active'>
-export type KeyDraft = Pick<ApiKey, 'name' | 'projectId' | 'rpm' | 'expiresAt'>
+export type KeyDraft = Pick<ApiKey, 'name' | 'projectId' | 'rpm' | 'expiresAt' | 'scopes'>
 
 export interface BillingApi {
   getSnapshot(signal?: AbortSignal): Promise<DemoSnapshot>

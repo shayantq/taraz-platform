@@ -1,9 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { X } from 'lucide-react'
+import { Inbox, Search, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { useSearchParams } from 'react-router-dom'
 import type { BillingApi, DemoSnapshot, Organization, OrgStatus } from '@/api/types'
+import type { OperatorSession } from '@/api/contract'
 import { money } from '@/lib/format'
 import { Button } from '@/shared/ui/button'
 
@@ -11,6 +12,7 @@ export type ManagementProps<Command extends keyof BillingApi = keyof BillingApi>
   api: Pick<BillingApi, Command>
   state: DemoSnapshot
   refresh: () => Promise<void>
+  session?: OperatorSession
 }
 type NoticeState = { message: string; kind: 'error' | 'success'; code?: string; uncertain?: boolean }
 
@@ -20,13 +22,58 @@ export function Currency({ value }: { value: number | bigint }) {
   return <span className="amount"><bdi>{money(value, true)}</bdi> <small>تومان</small></span>
 }
 
-export function Badge({ active, children }: { active: boolean; children: ReactNode }) {
-  return <span className={'status-badge ' + (active ? 'status-success' : 'status-error')}>{children}</span>
+type BadgeTone = 'success' | 'warning' | 'error' | 'neutral' | 'info'
+
+export function Badge({ active, tone, children }: { active?: boolean; tone?: BadgeTone; children: ReactNode }) {
+  return <span className={'status-badge status-' + (tone ?? (active ? 'success' : 'error'))}>{children}</span>
+}
+
+export function SearchField({ value, onChange, label, placeholder = label }: {
+  value: string
+  onChange: (value: string) => void
+  label: string
+  placeholder?: string
+}) {
+  return (
+    <label className="search-field">
+      <Search size={17} aria-hidden />
+      <span className="sr-only">{label}</span>
+      <input type="search" dir="auto" value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} />
+    </label>
+  )
+}
+
+export function matchesSearch(query: string, ...values: (string | null | undefined)[]) {
+  const needle = query.trim().toLocaleLowerCase()
+  return !needle || values.some(value => value?.toLocaleLowerCase().includes(needle))
+}
+
+export function EmptyState({ children }: { children: ReactNode }) {
+  return <div className="empty-state"><Inbox size={24} strokeWidth={1.6} aria-hidden /><p>{children}</p></div>
+}
+
+export function Identity({ icon, title, secondary }: { icon: ReactNode; title: ReactNode; secondary?: ReactNode }) {
+  return <div className="row-identity">
+    <span className="row-symbol" aria-hidden>{icon}</span>
+    <div><strong>{title}</strong>{secondary && <small>{secondary}</small>}</div>
+  </div>
+}
+
+export function ViewTabs<T extends string>({ label, value, options, onChange }: {
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return <div className="view-tabs" role="group" aria-label={label}>
+    {options.map(option => <button key={option.value} type="button" aria-pressed={option.value === value}
+      onClick={() => onChange(option.value)}>{option.label}</button>)}
+  </div>
 }
 
 export function Notice({ value }: { value: NoticeState | null }) {
   if (!value) return null
-  return <p className={'notice' + (value.kind === 'error' ? ' notice-error' : '')} role={value.kind === 'error' ? 'alert' : 'status'}>{value.message}</p>
+  return <p className={'notice' + (value.kind === 'error' ? ' notice-error' : ' notice-success')} role={value.kind === 'error' ? 'alert' : 'status'}>{value.message}</p>
 }
 
 export function useWriteAction(refresh: () => Promise<void>) {
@@ -73,14 +120,14 @@ export function useWriteAction(refresh: () => Promise<void>) {
 export function Heading({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
   return <div className="module-heading">
     <div><h1>{title}</h1><p>{description}</p></div>
-    {children}
+    {children && <div className="heading-actions">{children}</div>}
   </div>
 }
 
-export function Table({ label, headers, children }: { label: string; headers: string[]; children: ReactNode }) {
+export function Table({ label, headers, children, numericColumns = [] }: { label: string; headers: string[]; children: ReactNode; numericColumns?: readonly number[] }) {
   return <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
     <table className="module-table">
-      <thead><tr>{headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+      <thead><tr>{headers.map((header, index) => <th key={header} scope="col" className={numericColumns.includes(index) ? 'numeric-cell' : undefined}>{header}</th>)}</tr></thead>
       <tbody>{children}</tbody>
     </table>
   </div>
@@ -105,15 +152,15 @@ export function EditorDialog({ title, description, busy = false, onClose, restor
           <div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
           <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label="بستن پنجره" disabled={busy}><X size={20} aria-hidden /></Button></Dialog.Close>
         </div>
-        {children}
+        <div className="dialog-body">{children}</div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
 }
 
-export function FormActions({ busy, action = 'ذخیره' }: { busy: boolean; action?: string }) {
-  return <div className="inline-actions">
-    <Button type="submit" disabled={busy}>{busy ? 'در حال ثبت…' : action}</Button>
+export function FormActions({ busy, action = 'ذخیره', danger = false }: { busy: boolean; action?: string; danger?: boolean }) {
+  return <div className="inline-actions form-actions">
+    <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={busy}>{busy ? 'در حال ثبت…' : action}</Button>
     <Dialog.Close asChild><Button variant="outline" disabled={busy}>انصراف</Button></Dialog.Close>
   </div>
 }

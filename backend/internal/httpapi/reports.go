@@ -65,6 +65,10 @@ func (a *api) projectUsage(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) dashboardReport(w http.ResponseWriter, r *http.Request) {
 	section := r.PathValue("section")
+	if !core.ActorFrom(r.Context()).Operator && section != "overview" {
+		fail(w, forbidden, "")
+		return
+	}
 	if section == "overview" {
 		a.overview(w, r)
 		return

@@ -63,3 +63,28 @@ func TestAPIKeyHashCompatibility(t *testing.T) {
 		t.Fatalf("API key digest changed: %s", got)
 	}
 }
+
+func TestScopedKeyPermissions(t *testing.T) {
+	for _, scopes := range [][]string{nil, {}, {ScopeInvoke, ScopeInvoke}, {"unknown"}} {
+		if _, _, err := keyScopes(scopes); err == nil {
+			t.Fatal("accepted invalid key scopes")
+		}
+	}
+	invoke, models, err := keyScopes([]string{ScopeModelsRead})
+	if err != nil || invoke || !models {
+		t.Fatal("unexpected scope privileges")
+	}
+}
+
+func TestGeneratedSessionToken(t *testing.T) {
+	token, hash, err := sessionToken()
+	if err != nil || len(token) != 43 || len(hash) != 32 {
+		t.Fatal("invalid session token format")
+	}
+	if actual, ok := tokenDigest(token); !ok || !bytes.Equal(actual, hash) {
+		t.Fatal("session verifier mismatch")
+	}
+	if _, ok := tokenDigest(token + "="); ok {
+		t.Fatal("accepted noncanonical session token")
+	}
+}
